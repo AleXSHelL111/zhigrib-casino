@@ -1,4 +1,5 @@
-import { crashMultiplier, factor, plinkoRates, rouletteColor, rouletteWheel, roundDuration, symbols } from './engine.mjs';
+import { crashMultiplier, factor, rouletteColor, rouletteWheel, roundDuration, slotLines, slotStopTime, symbols } from './engine.mjs';
+import { legacyPlinkoRates, plinkoBoard, plinkoFrameMs, plinkoRates } from './plinko.mjs';
 
 const width = 520;
 const height = 315;
@@ -68,22 +69,57 @@ function slotIcon(ctx, id, x, y) {
   }
 }
 
+const idleGrid = [[2, 3, 0, 4, 1], [4, 5, 2, 5, 3], [1, 0, 4, 1, 2]];
+export const lineColors = ['#ffbded', '#fde185', '#b0edff', '#deb3ff', '#a8f4b7', '#ffad86', '#b5c3ff', '#ffc3b1', '#ecb9fc'];
+
 function drawSlots(ctx, outcome, progress, elapsed) {
-  box(ctx, 51, 49, 418, 216, 32, '#4b2353');
-  box(ctx, 60, 58, 400, 198, 25, '#251529');
-  box(ctx, 77, 78, 366, 25, 10, '#301a39');
-  for (let i = 0; i < 9; i++) circle(ctx, 100 + 40 * i, 90, 4, i % 2 ? '#f861a8' : '#9a62bc');
-  const reels = outcome?.reels ?? [5, 2, 5];
-  line(ctx, [[27, 169], [491, 169]], 2, '#694067');
-  [0, 1, 2].forEach(index => {
-    const phase = progress < 0.62 + index * 0.13;
-    const id = phase ? (Math.floor(elapsed / 65) + index * 2) % symbols.length : reels[index];
-    const x = 81 + index * 123;
-    box(ctx, x, 114, 112, 111, 14, '#55305a');
-    box(ctx, x + 4, 118, 104, 103, 11, '#1a1021');
-    slotIcon(ctx, id, x + 56, 170);
-  });
-  circle(ctx, 260, 242, 4, '#f861a8');
+  const grid = outcome?.grid ?? (outcome?.reels ? [idleGrid[0], [1, ...outcome.reels, 0], idleGrid[2]] : idleGrid);
+  const xStart = 44;
+  const yStart = 54;
+  const pitchX = 88;
+  const pitchY = 76;
+  const center = (column, row) => [xStart + column * pitchX + 40, yStart + row * pitchY + 35];
+  const wins = progress === 1 ? outcome?.wins ?? [] : [];
+  box(ctx, 22, 24, 476, 274, 26, '#56315a');
+  box(ctx, 27, 29, 466, 264, 22, '#241429');
+  for (let i = 0; i < 9; i++) circle(ctx, 93 + 42 * i, 40, 3, i % 2 ? '#f861a8' : '#9261a4');
+
+  for (let column = 0; column < 5; column++) {
+    const x = xStart + column * pitchX;
+    const fraction = progress === 1 ? 1 : Math.min(1, elapsed / slotStopTime(column));
+    const distance = (13 + column * 4) * (1 - fraction) ** 2.45;
+    const rolled = Math.floor(distance);
+    const shift = (distance - rolled) * pitchY;
+    ctx.save();
+    ctx.beginPath();
+    ctx.roundRect(x, yStart, 80, 222, 11);
+    ctx.clip();
+    for (let row = -1; row < 3; row++) {
+      const index = row - rolled;
+      const fallback = ((Math.abs(index * 31 + column * 17) ^ Math.abs(index * 13 + 19)) >>> 1) % symbols.length;
+      const symbol = grid[index]?.[column] ?? fallback;
+      const y = yStart + row * pitchY + shift;
+      const winner = wins.find(win => column < win.count && slotLines[win.line][column] === row);
+      box(ctx, x, y, 80, 70, 10, winner ? lineColors[winner.line] : '#693c68');
+      box(ctx, x + 2, y + 2, 76, 66, 8, winner ? '#36203c' : '#1a1021');
+      ctx.save();
+      ctx.translate(x + 40, y + 35);
+      ctx.scale(0.82, 0.82);
+      slotIcon(ctx, symbol, 0, 0);
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+
+  for (const win of wins) {
+    const points = slotLines[win.line].slice(0, win.count).map((row, column) => {
+      const [x, y] = center(column, row);
+      return [x, y + 26 + (win.line % 3 - 1) * 3];
+    });
+    line(ctx, points, 6, '#201124');
+    line(ctx, points, 2.5, lineColors[win.line]);
+    for (const [x, y] of points) circle(ctx, x, y, 3.2, lineColors[win.line]);
+  }
 }
 
 let wheelLayer;
@@ -162,28 +198,42 @@ function drawCrash(ctx, outcome, progress, elapsed) {
   line(ctx, samples, 4, color);
   circle(ctx, tip[0], tip[1], 6, color);
   text(ctx, factor(coefficient.toFixed(2)), 260, 133, 68, color);
-  text(ctx, ended ? 'КРАШ' : last ? 'ВЫПЛАТА' : outcome ? 'В ПОЛЁТЕ' : 'К СТАРТУ', 260, 191, 16, '#dac5e8');
+  text(ctx, ended ? 'КРАШ' : last ? (outcome.auto ? 'АВТОВЫВОД' : 'ВЫПЛАТА') : outcome ? 'В ПОЛЁТЕ' : 'К СТАРТУ', 260, 191, 16, '#dac5e8');
 }
 
-function drawPlinko(ctx, outcome, progress) {
-  for (let row = 0; row < 8; row++) {
-    for (let column = 0; column <= row; column++) {
-      circle(ctx, 260 + (column - row / 2) * 47, 42 + 27 * row, 5, '#ab94ed');
-    }
+function drawPlinko(ctx, outcome, progress, elapsed, settings) {
+  const size = outcome?.size ?? (outcome?.path ? 9 : settings.size);
+  const rates = outcome?.path ? legacyPlinkoRates : plinkoRates(size, outcome?.risk ?? settings.risk);
+  const { left, right, slot, chuteY, landingY, ballRadius, pegRadius, pegs, rails } = plinkoBoard(size);
+  const center = index => left + (index + 0.5) * slot;
+  const frames = outcome?.frames;
+  const lastFrame = frames ? frames.length / 2 - 1 : 0;
+  const frame = Math.min(lastFrame, elapsed / plinkoFrameMs);
+  const previous = Math.floor(frame) * 2;
+  const next = Math.min(previous + 2, lastFrame * 2);
+  const fraction = frame % 1;
+  const from = coordinate => frames[previous + coordinate] + (frames[next + coordinate] - frames[previous + coordinate]) * fraction;
+  const binCenter = outcome ? center(outcome.bucket) : 260;
+  const [x, y] = frames && progress < 1 ? [from(0), from(1)] : outcome?.landing ?? (outcome ? [binCenter, landingY] : [260, 11]);
+
+  if (rails) rails.forEach(points => line(ctx, points, 2, '#6d5997'));
+  line(ctx, [[left, chuteY], [left, landingY]], 2, '#6d5997');
+  line(ctx, [[right, chuteY], [right, landingY]], 2, '#6d5997');
+  for (const [px, py] of pegs) {
+    const touching = Math.hypot(x - px, y - py) < 1.17 * (ballRadius + pegRadius);
+    if (touching) circle(ctx, px, py, pegRadius + 3.5, '#826bb1');
+    circle(ctx, px, py, pegRadius, touching ? '#f4e3ff' : '#bbaaef');
   }
-  plinkoRates.forEach((multiplier, index) => {
-    const landed = progress === 1 && outcome?.bucket === index;
-    const color = multiplier >= 2 ? '#d99aff' : multiplier >= 1 ? '#a999f5' : '#8b86ce';
-    const x = 260 + (index - 4) * 47;
-    box(ctx, x - 21, 251, 42, 32, 7, landed ? color : '#392957');
-    text(ctx, factor(multiplier), x, 267, 13, landed ? '#1d1327' : color);
+  rates.forEach((multiplier, index) => {
+    const landed = outcome?.bucket === index && y >= landingY;
+    const color = multiplier >= 2 ? '#f4b0fa' : multiplier >= 1 ? '#cac0ff' : '#afa1d0';
+    const x = center(index);
+    if (index > 0) line(ctx, [[x - slot / 2, chuteY], [x - slot / 2, landingY]], 1.5, '#6d5997');
+    box(ctx, x - slot / 2 + 1.5, 259, slot - 3, 24, 5, landed ? color : multiplier >= 1 ? '#463166' : '#30283f');
+    text(ctx, factor(multiplier), x, 272, size > 13 ? 9.5 : 12, landed ? '#211432' : color);
   });
-  const path = outcome?.path ?? [];
-  const position = progress === 1 ? path.length : progress * 8;
-  const steps = Math.floor(position);
-  const traveled = path.slice(0, steps).reduce((sum, step) => sum + step, 0);
-  const between = (path[steps] ?? 0) * (position - steps);
-  circle(ctx, 260 + (traveled + between) * 23.5, 20 + 27 * position, 8, '#f2e7ff');
+  circle(ctx, x, y, ballRadius + 2, '#a98bfb70');
+  circle(ctx, x, y, ballRadius, '#f4e5ff');
 }
 
 function drawCoin(ctx, outcome, progress) {
@@ -216,11 +266,13 @@ function drawCoin(ctx, outcome, progress) {
 
 const drawers = { slots: drawSlots, roulette: drawRoulette, crash: drawCrash, plinko: drawPlinko, coin: drawCoin };
 
-export function drawStage(canvas, game, round, active, elapsed) {
+export function drawStage(canvas, game, round, active, elapsed, settings) {
   const scale = Math.min(2, window.devicePixelRatio || 1);
-  if (canvas.width !== width * scale || canvas.height !== height * scale) {
-    canvas.width = width * scale;
-    canvas.height = height * scale;
+  const scaledWidth = Math.round(width * scale);
+  const scaledHeight = Math.round(height * scale);
+  if (canvas.width !== scaledWidth || canvas.height !== scaledHeight) {
+    canvas.width = scaledWidth;
+    canvas.height = scaledHeight;
   }
   const ctx = canvas.getContext('2d');
   ctx.setTransform(scale, 0, 0, scale, 0, 0);
@@ -230,5 +282,5 @@ export function drawStage(canvas, game, round, active, elapsed) {
   let progress = 1;
   if (active && duration > 0) progress = Math.min(elapsed / duration, 1);
   if (!round && game === 'plinko') progress = 0;
-  drawers[game](ctx, outcome, progress, elapsed);
+  drawers[game](ctx, outcome, progress, elapsed, settings);
 }

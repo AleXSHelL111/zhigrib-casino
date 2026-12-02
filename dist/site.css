@@ -112,9 +112,18 @@ h1, h2, h3, p { margin: 0; }
 #stage { display: block; width: 100%; height: auto; }
 .result { min-height: 48px; display: flex; justify-content: space-between; align-items: center; gap: 9px; color: var(--muted); background: #1c1425; border-top: 1px solid var(--line); padding: 10px 14px; font-size: .88rem; font-weight: 700; }
 .result strong { flex-shrink: 0; }
+.win-details:not([hidden]) { display: flex; flex-wrap: wrap; gap: 5px 8px; padding: 0 14px 12px; background: #1c1425; }
+.win-details span { border: 1px solid var(--line); border-radius: 6px; padding: 3px 6px; color: var(--line-color); font-size: .79rem; }
 .bet-panel { display: grid; gap: 12px; padding: 16px; }
 fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
 legend { padding: 0; margin-bottom: 7px; font-size: .9rem; font-weight: 800; }
+.option-help { color: var(--muted); font-size: .8rem; line-height: 1.4; }
+#auto-cashout[aria-invalid='true']::placeholder { color: var(--loss); }
+.bet-input-wrap:has(#auto-cashout[aria-invalid='true']) + .option-help { color: var(--loss); }
+.plinko-fields .choice-field { margin-top: 11px; }
+.plinko-fields .option-help { margin-top: 7px; }
+.size-label { color: var(--muted); font-size: .88rem; margin-right: 7px; }
+#plinko-size { appearance: none; font: 800 .9rem Manrope, system-ui, sans-serif; min-height: 43px; min-width: 68px; padding: 7px 25px 7px 10px; color: var(--text); border: 1px solid var(--line); border-radius: 8px; background: linear-gradient(45deg, transparent 48%, var(--muted) 50%) right 13px center / 5px 5px no-repeat, linear-gradient(135deg, var(--muted) 48%, transparent 50%) right 8px center / 5px 5px no-repeat, var(--raised); }
 .options, .presets { display: flex; gap: 6px; }
 .options button, .presets button { flex: 1; min-height: 39px; color: var(--muted); border: 1px solid var(--line); border-radius: 8px; background: var(--raised); padding: 4px 3px; font-size: .81rem; font-weight: 800; }
 .option { display: flex; align-items: center; justify-content: center; gap: 5px; }
@@ -140,9 +149,19 @@ dialog::backdrop { background: #0a0710b8; }
 dialog h2 { font-size: 1.4rem; letter-spacing: -.04em; }
 dialog p { color: var(--muted); margin-top: 10px; line-height: 1.55; }
 dialog .primary { margin-top: 15px; }
-.odds { list-style: none; padding: 0; }
-.odds li { display: flex; justify-content: space-between; padding: 5px 8px; border-bottom: 1px solid var(--line); }
-.odds strong, dialog .multipliers { color: var(--accent); }
+dialog h3 { margin-top: 15px; font-size: 1rem; }
+.slot-payouts { width: 100%; margin-top: 11px; border-collapse: collapse; font-size: .85rem; }
+.slot-payouts :is(th, td) { padding: 4px; text-align: left; border-bottom: 1px solid var(--line); }
+.slot-payouts td { color: var(--accent); }
+.line-diagrams, .payout-grid { display: grid; gap: 7px; list-style: none; padding: 0; margin: 8px 0; }
+.line-diagrams { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.line-diagrams li { display: flex; align-items: center; gap: 5px; padding: 5px; border: 1px solid var(--line); border-radius: 6px; color: var(--line-color); font-size: .78rem; }
+.mini-line { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 2px; width: min(57px, 100%); }
+.mini-line i { width: 100%; aspect-ratio: 1; background: var(--raised); border-radius: 2px; }
+.mini-line .marked { background: var(--line-color); }
+.payout-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.payout-grid li { display: flex; flex-direction: column; align-items: center; background: var(--raised); border-radius: 6px; padding: 5px 2px; color: var(--accent); }
+.payout-grid small { color: var(--muted); }
 .toast { position: fixed; z-index: 15; bottom: 20px; left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100% - 28px); padding: 9px 15px; border-radius: 10px; border: 1px solid #5a4070; color: var(--text); background: #2e2043; box-shadow: 0 6px 30px #0006; }
 
 @media (max-width: 935px) {

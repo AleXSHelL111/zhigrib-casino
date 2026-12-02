@@ -1,3 +1,5 @@
+import { legacyPlinkoRates, plinkoRates, plinkoRisk, plinkoSizes, simulatePlinko } from './plinko.mjs';
+
 export const gameIds = ['slots', 'roulette', 'crash', 'plinko', 'coin'];
 export const startingBalance = 1000;
 export const minimumBet = 10;
@@ -5,19 +7,25 @@ export const startingBet = 25;
 export const walletKey = 'zhigrib-wallet-v1';
 
 export const symbols = [
-  { icon: 'cherries', name: 'Вишни', color: '#ff5f92', payout: 4 },
-  { icon: 'lemon', name: 'Лимоны', color: '#ffd56c', payout: 6 },
-  { icon: 'sparkle', name: 'Звёзды', color: '#e894ff', payout: 8 },
-  { icon: 'diamond', name: 'Бриллианты', color: '#76e5fa', payout: 12 },
-  { icon: 'bell', name: 'Колокольчики', color: '#ffab77', payout: 16 },
-  { icon: 'seven', name: 'Семёрки', color: '#ff77cb', payout: 24 },
+  { icon: 'cherries', name: 'Вишни', color: '#ff5f92', payout: [1.25, 4, 12], legacy: 4 },
+  { icon: 'lemon', name: 'Лимоны', color: '#ffd56c', payout: [1.5, 5, 16], legacy: 6 },
+  { icon: 'sparkle', name: 'Звёзды', color: '#e894ff', payout: [1.75, 6, 24], legacy: 8 },
+  { icon: 'diamond', name: 'Бриллианты', color: '#76e5fa', payout: [2, 8, 32], legacy: 12 },
+  { icon: 'bell', name: 'Колокольчики', color: '#ffab77', payout: [2.5, 10, 45], legacy: 16 },
+  { icon: 'seven', name: 'Семёрки', color: '#ff77cb', payout: [3.5, 15, 80], legacy: 24 },
 ];
 
+// Each line lists the row index to use on the five successive reels.
+export const slotLines = [
+  [1, 1, 1, 1, 1], [0, 0, 0, 0, 0], [2, 2, 2, 2, 2],
+  [0, 1, 2, 1, 0], [2, 1, 0, 1, 2], [0, 0, 1, 2, 2],
+  [2, 2, 1, 0, 0], [1, 0, 1, 0, 1], [1, 2, 1, 2, 1],
+];
+export const slotStopTime = column => 820 + column * 175;
 export const rouletteWheel = [0, 32, 15, 19, 4, 21, 2, 25, 17, 34, 6, 27, 13, 36, 11, 30, 8, 23, 10, 5, 24, 16, 33, 1, 20, 14, 31, 9, 22, 18, 29, 7, 28, 12, 35, 3, 26];
 export const colorNames = { red: 'Красное', black: 'Чёрное', green: 'Зеро' };
 export const sideNames = { heads: 'Орёл', tails: 'Решка' };
-export const plinkoRates = [8, 2, 1.4, 0.8, 0.4, 0.8, 1.4, 2, 8];
-export const animationTime = { slots: 850, roulette: 1700, plinko: 1480, coin: 1000 };
+export const animationTime = { slots: slotStopTime(4) + 150, roulette: 1700, plinko: 1480, coin: 1000 };
 
 export function rouletteColor(number) {
   if (number === 0) return 'green';
@@ -28,15 +36,32 @@ function payout(bet, multiplier) {
   return Math.floor(bet * Math.round(multiplier * 100) / 100);
 }
 
+export function scoreSlots(grid) {
+  const wins = [];
+  slotLines.forEach((rows, line) => {
+    const symbol = grid[rows[0]][0];
+    let count = 1;
+    while (count < rows.length && grid[rows[count]][count] === symbol) count++;
+    if (count < 3) return;
+    wins.push({ line, symbol, count, multiplier: symbols[symbol].payout[count - 3] });
+  });
+  return wins;
+}
+
+export function parseAutoCashout(value) {
+  const normalized = value.trim().replace(',', '.');
+  if (!normalized) return null;
+  if (!/^\d{1,2}(\.\d{1,2})?$/.test(normalized)) return NaN;
+  const number = Number(normalized);
+  return number >= 1.01 && number < 30 ? number : NaN;
+}
+
 export function generateOutcome(game, bet, pick, random = Math.random) {
   switch (game) {
     case 'slots': {
-      const reels = Array.from({ length: 3 }, () => Math.floor(random() * symbols.length));
-      const [first, second, third] = reels;
-      const triple = first === second && second === third;
-      const pair = first === second || second === third || first === third;
-      const multiplier = triple ? symbols[first].payout : pair ? 1.5 : 0;
-      return { game, reels, payout: payout(bet, multiplier) };
+      const grid = Array.from({ length: 3 }, () => Array.from({ length: 5 }, () => Math.floor(random() * symbols.length)));
+      const wins = scoreSlots(grid);
+      return { game, grid, wins, payout: payout(bet, wins.reduce((sum, win) => sum + win.multiplier, 0)) };
     }
     case 'roulette': {
       const number = Math.floor(random() * 37);
@@ -45,12 +70,14 @@ export function generateOutcome(game, bet, pick, random = Math.random) {
     }
     case 'crash': {
       const point = Math.min(30, Math.max(100, Math.floor(96 / (1 - random()))) / 100);
-      return { game, point, payout: 0, cashout: null };
+      return { game, point, payout: 0, cashout: null, target: pick ?? null };
     }
     case 'plinko': {
-      const path = Array.from({ length: 8 }, () => random() < 0.5 ? -1 : 1);
-      const bucket = path.filter(step => step === 1).length;
-      return { game, path, bucket, payout: payout(bet, plinkoRates[bucket]) };
+      const size = plinkoSizes.includes(pick?.size) ? pick.size : 8;
+      const risk = Object.hasOwn(plinkoRisk, pick?.risk) ? pick.risk : 'easy';
+      const drop = simulatePlinko(size, random);
+      const multiplier = plinkoRates(size, risk)[drop.bucket];
+      return { game, size, risk, multiplier, ...drop, payout: payout(bet, multiplier) };
     }
     case 'coin': {
       const side = random() < 0.5 ? 'heads' : 'tails';
@@ -64,13 +91,28 @@ export function crashMultiplier(elapsed) {
   return Math.floor(100 * Math.exp(Math.max(0, elapsed) / 3200)) / 100;
 }
 
+function hitsAutoTarget(outcome) {
+  return typeof outcome.target === 'number' && outcome.target >= 1.01 && outcome.target < outcome.point;
+}
+
 export function roundDuration(outcome) {
-  return outcome.game === 'crash' ? Math.ceil(Math.log(outcome.point) * 3200) : animationTime[outcome.game];
+  if (outcome.game === 'crash') {
+    const limit = hitsAutoTarget(outcome) ? outcome.target : outcome.point;
+    return Math.ceil(Math.log(limit) * 3200);
+  }
+  return outcome.duration ?? animationTime[outcome.game];
+}
+
+export function completedOutcome(round) {
+  const { outcome, stake } = round;
+  if (outcome.game !== 'crash' || !hitsAutoTarget(outcome)) return outcome;
+  return { ...outcome, cashout: outcome.target, auto: true, payout: payout(stake, outcome.target) };
 }
 
 export function cashOut(round, now) {
   const { outcome, at, stake } = round;
-  if (outcome.game !== 'crash' || now - at >= roundDuration(outcome)) return outcome;
+  if (outcome.game !== 'crash') return outcome;
+  if (now - at >= roundDuration(outcome)) return completedOutcome(round);
   const multiplier = crashMultiplier(now - at);
   return { ...outcome, cashout: multiplier, payout: payout(stake, multiplier) };
 }
@@ -91,7 +133,8 @@ export function openRound(ledger, stake, outcome, at = Date.now()) {
 
 export function settleRound(ledger, id, outcome) {
   if (ledger.pending?.id !== id) return ledger;
-  const round = { ...ledger.pending, outcome: outcome ?? ledger.pending.outcome };
+  const { frames, ...record } = outcome ?? completedOutcome(ledger.pending);
+  const round = { ...ledger.pending, outcome: record };
   return {
     ...ledger,
     balance: ledger.balance + round.outcome.payout,
@@ -107,13 +150,19 @@ export const factor = multiplier => `×${String(multiplier).replace('.', ',')}`;
 export function describe(outcome) {
   switch (outcome.game) {
     case 'slots': {
+      if (outcome.wins) {
+        const n = outcome.wins.length;
+        if (n === 0) return 'Без выигрышных линий';
+        if (n === 1) return '1 выигрышная линия';
+        return `${n} выигрышных ${n <= 4 ? 'линии' : 'линий'}`;
+      }
       const { reels: [first, second, third] } = outcome;
-      if (first === second && second === third) return `${symbols[first].name} ${factor(symbols[first].payout)}`;
+      if (first === second && second === third) return `${symbols[first].name} ${factor(symbols[first].legacy)}`;
       return outcome.payout > 0 ? 'Пара символов ×1,5' : 'Без совпадений';
     }
     case 'roulette': return `${outcome.number} · ${colorNames[rouletteColor(outcome.number)]}`;
-    case 'crash': return outcome.cashout === null ? `Краш на ${factor(outcome.point)}` : `Забрали на ${factor(outcome.cashout)}`;
-    case 'plinko': return `Ячейка ${factor(plinkoRates[outcome.bucket])}`;
+    case 'crash': return outcome.cashout === null ? `Краш на ${factor(outcome.point)}` : `${outcome.auto ? 'Автовывод' : 'Забрали на'} ${factor(outcome.cashout)}`;
+    case 'plinko': return `Ячейка ${factor(outcome.multiplier ?? legacyPlinkoRates[outcome.bucket])}`;
     case 'coin': return outcome.side === 'heads' ? 'Выпал орёл' : 'Выпала решка';
   }
 }

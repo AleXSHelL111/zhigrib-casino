@@ -1,14 +1,15 @@
 import {
   amount, cashOut, colorNames, crashMultiplier, describe, factor, gameIds, generateOutcome, minimumBet, newLedger,
-  openRound, plinkoRates, roundDuration, settleRound, sideNames, startingBalance, startingBet, symbols, walletKey,
+  openRound, parseAutoCashout, roundDuration, settleRound, sideNames, slotLines, startingBalance, startingBet, symbols, walletKey,
 } from './engine.mjs';
-import { drawStage } from './stage.mjs';
+import { drawStage, lineColors } from './stage.mjs';
+import { plinkoRates, plinkoRisk, plinkoSizes } from './plinko.mjs';
 
 const games = {
-  slots: { name: 'Слоты', caption: 'Три барабана', accent: '#ff8cb9', shade: '#35182f', limit: 'до ×24', action: 'Крутить барабаны', playing: 'Барабаны крутятся…', rules: 'Два одинаковых символа дают ×1,5. Три одинаковых дают коэффициент из таблицы.' },
+  slots: { name: 'Слоты', caption: '9 линий выплат', accent: '#ff8cb9', shade: '#35182f', limit: '3×5', action: 'Крутить барабаны', playing: 'Барабаны крутятся…', rules: 'На каждой линии считайте совпадающие символы подряд, начиная с левого барабана. Три и более совпадений дают выплату по таблице. Выплаты по всем выигрышным линиям суммируются.' },
   roulette: { name: 'Рулетка', caption: 'Красное или чёрное', accent: '#ffc279', shade: '#38261e', limit: 'до ×36', action: 'Крутить колесо', playing: 'Колесо крутится…', rules: 'Выберите цвет. У колеса 37 равновероятных ячеек. Красное и чёрное дают ×2, зелёное зеро — ×36.' },
-  crash: { name: 'Краш', caption: 'Успей забрать', accent: '#ff8c9f', shade: '#381b2b', limit: 'до ×30', action: 'Запустить', playing: 'Множитель растёт…', rules: 'С момента запуска множитель растёт от ×1. Нажмите «Забрать» до краша, чтобы умножить ставку на текущий коэффициент. При краше ставка сгорает. Максимальная точка краша — ×30.' },
-  plinko: { name: 'Плинко', caption: 'Шарик и 9 ячеек', accent: '#b5a5ff', shade: '#29214a', limit: 'до ×8', action: 'Бросить шарик', playing: 'Шарик падает…', rules: 'Шарик проходит восемь рядов штырьков. Ставка умножается на коэффициент ячейки, в которую он попадёт.' },
+  crash: { name: 'Краш', caption: 'Ручной вывод или автовывод', accent: '#ff8c9f', shade: '#381b2b', limit: 'до ×30', action: 'Запустить', playing: 'Множитель растёт…', rules: 'После запуска множитель растёт от ×1. Можно забрать выплату вручную в любой момент до краша или заранее указать множитель автовывода. Автовывод срабатывает, если краш произойдёт строго после выбранного множителя.' },
+  plinko: { name: 'Плинко', caption: '8–16 ячеек · 3 сложности', accent: '#b5a5ff', shade: '#29214a', limit: 'до ×30', action: 'Бросить шарик', playing: 'Шарик падает…', rules: 'Выберите число ячеек и сложность. Шарик падает под действием гравитации и отскакивает от штырьков. Выплата зависит от ячейки, в которую он попадёт. С повышением сложности ячеек с прибылью меньше, а выплаты в крайних ячейках выше.' },
   coin: { name: 'Монетка', caption: 'Орёл или решка', accent: '#f3d87d', shade: '#362d20', limit: '×2', action: 'Подбросить', playing: 'Монетка летит…', rules: 'Обе стороны выпадают с одинаковой вероятностью. Если угадаете сторону, получите удвоенную ставку.' },
 };
 
@@ -26,6 +27,8 @@ const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)
 const date = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 const marks = '<span class="brand-mark" aria-hidden="true">Ж</span>';
 const choices = { roulette: 'red', coin: 'heads' };
+const plinko = { size: 8, risk: 'easy' };
+let autoCashout = '';
 
 let ledger = newLedger();
 let storage = true;
@@ -138,6 +141,22 @@ function renderHistory() {
 }
 
 function options(game) {
+  if (game === 'crash') {
+    return `<fieldset id="choice-field"><legend><label for="auto-cashout">Автовывод</label></legend>
+      <div class="bet-input-wrap"><input type="text" inputmode="decimal" maxlength="5" id="auto-cashout" placeholder="Например, 2,00" aria-describedby="auto-help"><span aria-hidden="true">×</span></div>
+      <p class="option-help" id="auto-help">От ×1,01 до ×29,99. Пустое поле — ручной вывод.</p>
+    </fieldset>`;
+  }
+  if (game === 'plinko') {
+    return `<fieldset id="choice-field" class="plinko-fields"><legend>Поле</legend>
+      <label class="size-label" for="plinko-size">Число ячеек</label>
+      <select id="plinko-size">${plinkoSizes.map(size => `<option value="${size}" ${size === plinko.size ? 'selected' : ''}>${size}</option>`).join('')}</select>
+      <fieldset class="choice-field"><legend>Сложность</legend>
+        <div class="options" role="group" aria-label="Сложность">${Object.entries(plinkoRisk).map(([id, risk]) => `<button class="option" type="button" data-risk="${id}" aria-pressed="${id === plinko.risk}">${risk.name}</button>`).join('')}</div>
+      </fieldset>
+      <p class="option-help" id="plinko-help"></p>
+    </fieldset>`;
+  }
   if (game !== 'roulette' && game !== 'coin') return '';
   const labels = game === 'roulette' ? colorNames : sideNames;
   return `<fieldset class="choice-field" id="choice-field"><legend>${game === 'roulette' ? 'Цвет' : 'Сторона'}</legend>
@@ -159,6 +178,7 @@ function renderGame(game) {
         <div class="game-board">
           <canvas id="stage" width="520" height="315" aria-label="Игровое поле: ${name}"></canvas>
           <div class="result" id="result" role="status"></div>
+          ${game === 'slots' ? '<div class="win-details" id="win-details" hidden></div>' : ''}
         </div>
         <form class="panel bet-panel" id="bet-form" novalidate>
           ${options(game)}
@@ -186,6 +206,7 @@ function render() {
   else {
     main.innerHTML = renderGame(page);
     $('#bet').value = bet;
+    if (page === 'crash') $('#auto-cashout').value = autoCashout;
   }
   refreshRound();
 }
@@ -204,19 +225,28 @@ function refreshRound() {
   if (!gameIds.includes(page)) return;
 
   const active = round?.outcome.game === page;
-  const last = ledger.history.find(entry => entry.outcome.game === page);
+  const last = ledger.history.find(({ outcome }) => outcome.game === page && (page !== 'plinko' || (
+    (outcome.size ?? 9) === plinko.size && (outcome.risk ?? 'easy') === plinko.risk
+  )));
   const display = active ? round : last;
   const result = $('#result');
-  const description = active ? games[page].playing : last ? describe(last.outcome) : 'Сделайте ставку для начала';
+  let description = active ? games[page].playing : last ? describe(last.outcome) : 'Сделайте ставку для начала';
+  if (active && page === 'crash' && round.outcome.target) description += ` Автовывод ${factor(round.outcome.target)}`;
   const resultAmount = !active && last ? `<strong class="${last.outcome.payout >= last.stake ? 'gain' : 'loss'}">${last.outcome.payout ? `${amount(last.outcome.payout)} Ж` : '0 Ж'}</strong>` : '';
   const resultHtml = `<span>${description}</span>${resultAmount}`;
   if (result.innerHTML !== resultHtml) result.innerHTML = resultHtml;
+  if (page === 'slots') {
+    const details = $('#win-details');
+    const wins = !active ? last?.outcome.wins : null;
+    details.hidden = !wins?.length;
+    details.innerHTML = wins?.map(win => `<span style="--line-color:${lineColors[win.line]}">Линия ${win.line + 1} · ${factor(win.multiplier)}</span>`).join('') ?? '';
+  }
   updateControls();
   const canvas = $('#stage');
   const animate = () => {
     const elapsed = active ? Math.max(0, Date.now() - round.at) : 0;
     const canAnimate = active && (!prefersReducedMotion.matches || page === 'crash');
-    drawStage(canvas, page, canAnimate ? display : last, canAnimate, elapsed);
+    drawStage(canvas, page, canAnimate ? display : last, canAnimate, elapsed, plinko);
     if (active && page === 'crash') {
       const multiple = Math.min(crashMultiplier(elapsed), round.outcome.point);
       const label = `Забрать ${amount(Math.floor(round.stake * Math.round(multiple * 100) / 100))} Ж`;
@@ -235,6 +265,16 @@ function updateControls() {
   const pick = $('#choice-field');
   fields.disabled = Boolean(round);
   if (pick) pick.disabled = Boolean(round);
+  if (page === 'plinko') {
+    const selected = round?.outcome.game === 'plinko' && round.outcome.size ? round.outcome : plinko;
+    $('#plinko-size').value = selected.size;
+    $('#plinko-help').textContent = `Максимум ${factor(plinkoRisk[selected.risk].max)}`;
+    document.querySelectorAll('[data-risk]').forEach(item => item.setAttribute('aria-pressed', item.dataset.risk === selected.risk));
+    $('#stage').setAttribute('aria-label', `Игровое поле: Плинко, ячеек ${selected.size}`);
+  }
+  if (page === 'crash') {
+    $('#auto-cashout').value = cashout ? String(round.outcome.target ?? '').replace('.', ',') : autoCashout;
+  }
   button.disabled = changing || Boolean(round && !cashout);
   if (!cashout) button.textContent = round ? 'Раунд идёт…' : games[page].action;
   const help = $('#bet-help');
@@ -265,8 +305,20 @@ async function finish(id, take = false) {
 function showRules() {
   const game = games[page];
   let payouts = '';
-  if (page === 'slots') payouts = `<ul class="odds">${symbols.map(symbol => `<li>${symbol.name}<strong>${factor(symbol.payout)}</strong></li>`).join('')}</ul>`;
-  if (page === 'plinko') payouts = `<p class="multipliers">${[...new Set(plinkoRates)].map(factor).join(' · ')}</p>`;
+  if (page === 'slots') {
+    const names = ['верхний', 'средний', 'нижний'];
+    const diagrams = slotLines.map((rows, index) => `<li style="--line-color:${lineColors[index]}" aria-label="Линия ${index + 1}: ${rows.map(row => names[row]).join(', ')}">
+      <span>${index + 1}</span><div class="mini-line" aria-hidden="true">${Array.from({ length: 15 }, (_, cell) =>
+        `<i ${rows[cell % 5] === Math.floor(cell / 5) ? 'class="marked"' : ''}></i>`).join('')}</div></li>`).join('');
+    payouts = `<table class="slot-payouts"><thead><tr><th>Символ</th><th>3</th><th>4</th><th>5</th></tr></thead><tbody>${symbols.map(symbol =>
+      `<tr><th scope="row">${symbol.name}</th>${symbol.payout.map(value => `<td>${factor(value)}</td>`).join('')}</tr>`).join('')}</tbody></table>
+      <h3>Линии выплат</h3><ol class="line-diagrams">${diagrams}</ol>`;
+  }
+  if (page === 'plinko') {
+    const selected = ledger.pending?.outcome.game === 'plinko' && ledger.pending.outcome.size ? ledger.pending.outcome : plinko;
+    payouts = `<h3>Множители ячеек · ${plinkoRisk[selected.risk].name}</h3><ol class="payout-grid">${plinkoRates(selected.size, selected.risk).map((value, index) =>
+      `<li><small>№ ${index + 1}</small><strong>${factor(value)}</strong></li>`).join('')}</ol>`;
+  }
   dialog.innerHTML = `<h2 id="rules-title">${game.name} · правила</h2><p>${game.rules}</p>${payouts}<p>Ставка списывается при старте. Дробные выплаты округляются вниз до целого жигриба.</p><form method="dialog"><button class="primary">Понятно</button></form>`;
   dialog.showModal();
 }
@@ -291,14 +343,30 @@ document.addEventListener('click', event => {
     choices[page] = target.dataset.pick;
     document.querySelectorAll('[data-pick]').forEach(option => option.setAttribute('aria-pressed', option === target));
   }
+  if (target.dataset.risk) {
+    plinko.risk = target.dataset.risk;
+    refreshRound();
+  }
 });
 
 document.addEventListener('input', event => {
+  if (event.target.id === 'auto-cashout') {
+    autoCashout = event.target.value;
+    event.target.removeAttribute('aria-invalid');
+    $('#auto-help').textContent = 'От ×1,01 до ×29,99. Пустое поле — ручной вывод.';
+    return;
+  }
   if (event.target.id !== 'bet') return;
   bet = event.target.value.replace(/\D/g, '');
   if (event.target.value !== bet) event.target.value = bet;
   event.target.removeAttribute('aria-invalid');
   updateControls();
+});
+
+document.addEventListener('change', event => {
+  if (event.target.id !== 'plinko-size') return;
+  plinko.size = Number(event.target.value);
+  refreshRound();
 });
 
 document.addEventListener('submit', async event => {
@@ -318,11 +386,23 @@ document.addEventListener('submit', async event => {
     $('#bet-help').textContent = stake < minimumBet ? `Введите ставку от ${minimumBet} Ж` : 'Недостаточно жигрибов для ставки';
     return;
   }
+  const target = game === 'crash' ? parseAutoCashout(autoCashout) : null;
+  if (Number.isNaN(target)) {
+    $('#auto-cashout').setAttribute('aria-invalid', 'true');
+    $('#auto-cashout').focus();
+    $('#auto-help').textContent = 'Введите число от 1,01 до 29,99 (до двух знаков после запятой).';
+    return;
+  }
   changing = true;
   updateControls();
-  const pick = choices[game];
+  const pick = game === 'plinko' ? { ...plinko } : game === 'crash' ? target : choices[game];
   try {
-    await updateLedger(current => openRound(current, stake, generateOutcome(game, stake, pick)));
+    await updateLedger(current => {
+      if (current.pending || stake > current.balance) return current;
+      return openRound(current, stake, generateOutcome(game, stake, pick));
+    });
+  } catch (error) {
+    toast(game === 'plinko' ? error.message : 'Раунд не запустился. Попробуйте ещё раз.');
   } finally {
     changing = false;
     if (gameIds.includes(page)) updateControls();
@@ -349,5 +429,12 @@ document.addEventListener('visibilitychange', () => {
 });
 
 ledger = readLedger();
+const recentCrash = [ledger.pending, ...ledger.history].find(round => round?.outcome.game === 'crash');
+autoCashout = String(recentCrash?.outcome.target ?? '').replace('.', ',');
+const recentPlinko = [ledger.pending, ...ledger.history].find(round => round?.outcome.game === 'plinko' && round.outcome.size);
+if (recentPlinko) {
+  plinko.size = recentPlinko.outcome.size;
+  plinko.risk = recentPlinko.outcome.risk;
+}
 render();
 if (!storage) toast('Браузер заблокировал сохранение баланса.');
