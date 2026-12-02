@@ -80,13 +80,34 @@ test('Plinko pays the physical landing pocket and stores a compact history', () 
     for (const rates of profiles) assert.deepEqual(rates, rates.slice().reverse());
 
     const outcome = generateOutcome('plinko', 25, { size, risk: 'hard' }, random);
+    const [drop] = outcome.drops;
     const { left, slot, landingY } = plinkoBoard(size);
-    assert.equal(outcome.bucket, Math.floor((outcome.landing[0] - left) / slot));
-    assert.ok(outcome.landing[1] >= landingY);
-    assert.ok(outcome.frames.some((value, index, frames) => index > 1 && index % 2 && value < frames[index - 2]));
-    assert.equal(outcome.payout, Math.floor(25 * Math.round(profiles[2][outcome.bucket] * 100) / 100));
+    assert.equal(drop.bucket, Math.floor((drop.landing[0] - left) / slot));
+    assert.ok(drop.landing[1] >= landingY);
+    assert.ok(drop.frames.some((value, index, frames) => index > 1 && index % 2 && value < frames[index - 2]));
+    assert.equal(outcome.payout, Math.floor(25 * Math.round(profiles[2][drop.bucket] * 100) / 100));
     const ledger = openRound(newLedger(), 25, outcome);
-    assert.equal(settleRound(ledger, 1).history[0].outcome.frames, undefined);
+    assert.equal(settleRound(ledger, 1).history[0].outcome.drops[0].frames, undefined);
   }
   assert.equal(describe({ game: 'plinko', path: [], bucket: 4 }), 'Ячейка ×0,4');
+});
+
+test('Plinko speed preserves every result and a batch is charged and paid once', () => {
+  function run(speed) {
+    let seed = 891233;
+    const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
+    return generateOutcome('plinko', 25, { size: 16, risk: 'hard', count: 10, speed }, random);
+  }
+  const normal = run(1);
+  const fast = run(3);
+  assert.equal(fast.drops.length, 10);
+  assert.deepEqual(normal.drops, fast.drops);
+  assert.equal(roundDuration(fast), Math.ceil(roundDuration(normal) / 3));
+  assert.equal(fast.payout, fast.drops.reduce((sum, drop) => sum + drop.payout, 0));
+  const pending = openRound(newLedger(), 250, fast);
+  assert.equal(pending.balance, 750);
+  const settled = settleRound(JSON.parse(JSON.stringify(pending)), 1);
+  assert.equal(settled.balance, 750 + fast.payout);
+  assert.ok(settled.history[0].outcome.drops.every(drop => !drop.frames));
+  assert.equal(settleRound(settled, 1), settled);
 });
