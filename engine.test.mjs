@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   cashOut, describe, generateOutcome, newLedger, openRound, parseAutoCashout, rouletteColor, rouletteWheel,
-  roundDuration, scoreSlots, settleRound,
+  roundDuration, scoreSlots, settlePlinko, settleRound,
 } from './dist/engine.mjs';
 import { plinkoBoard, plinkoRates, plinkoSizes } from './dist/plinko.mjs';
 
@@ -80,34 +80,58 @@ test('Plinko pays the physical landing pocket and stores a compact history', () 
     for (const rates of profiles) assert.deepEqual(rates, rates.slice().reverse());
 
     const outcome = generateOutcome('plinko', 25, { size, risk: 'hard' }, random);
-    const [drop] = outcome.drops;
+    const drop = outcome;
     const { left, slot, landingY } = plinkoBoard(size);
     assert.equal(drop.bucket, Math.floor((drop.landing[0] - left) / slot));
     assert.ok(drop.landing[1] >= landingY);
     assert.ok(drop.frames.some((value, index, frames) => index > 1 && index % 2 && value < frames[index - 2]));
     assert.equal(outcome.payout, Math.floor(25 * Math.round(profiles[2][drop.bucket] * 100) / 100));
-    const ledger = openRound(newLedger(), 25, outcome);
-    assert.equal(settleRound(ledger, 1).history[0].outcome.drops[0].frames, undefined);
+    const ledger = openRound(newLedger(), 25, outcome, 0);
+    assert.equal(settlePlinko(ledger, outcome.duration).history[0].outcome.frames, undefined);
   }
   assert.equal(describe({ game: 'plinko', path: [], bucket: 4 }), 'Ячейка ×0,4');
 });
 
-test('Plinko speed preserves every result and a batch is charged and paid once', () => {
+test('Plinko speed preserves the trajectory and payout', () => {
   function run(speed) {
     let seed = 891233;
     const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
-    return generateOutcome('plinko', 25, { size: 16, risk: 'hard', count: 10, speed }, random);
+    return generateOutcome('plinko', 25, { size: 16, risk: 'hard', speed }, random);
   }
   const normal = run(1);
   const fast = run(3);
-  assert.equal(fast.drops.length, 10);
-  assert.deepEqual(normal.drops, fast.drops);
+  assert.deepEqual(normal.frames, fast.frames);
+  assert.equal(normal.bucket, fast.bucket);
+  assert.equal(normal.payout, fast.payout);
   assert.equal(roundDuration(fast), Math.ceil(roundDuration(normal) / 3));
-  assert.equal(fast.payout, fast.drops.reduce((sum, drop) => sum + drop.payout, 0));
-  const pending = openRound(newLedger(), 250, fast);
-  assert.equal(pending.balance, 750);
-  const settled = settleRound(JSON.parse(JSON.stringify(pending)), 1);
-  assert.equal(settled.balance, 750 + fast.payout);
-  assert.ok(settled.history[0].outcome.drops.every(drop => !drop.frames));
-  assert.equal(settleRound(settled, 1), settled);
+});
+
+test('rapid Plinko throws each charge and settle once, including after reload', () => {
+  const first = { game: 'plinko', payout: 15, duration: 600, frames: [260, 11] };
+  const second = { ...first, payout: 60, duration: 160 };
+  const initial = openRound(newLedger(), 25, first, 1000);
+  const pending = openRound(initial, 25, second, 1100);
+  assert.equal(pending.balance, 950);
+  assert.equal(pending.inFlight.length, 2);
+  assert.equal(openRound(pending, 1000, second, 1150), pending);
+  assert.equal(openRound(pending, 25, generateOutcome('coin', 25, 'heads'), 1150), pending);
+  assert.equal(settlePlinko(pending, 1259), pending);
+  const midway = settlePlinko(JSON.parse(JSON.stringify(pending)), 1260);
+  assert.equal(midway.balance, 1010);
+  assert.deepEqual(midway.inFlight.map(round => round.id), [1]);
+  assert.deepEqual(midway.history.map(round => round.id), [2]);
+  const settled = settlePlinko(midway, 1600);
+  assert.equal(settled.balance, 1025);
+  assert.equal(settled.inFlight.length, 0);
+  assert.deepEqual(settled.history.map(round => round.id), [1, 2]);
+  assert.ok(settled.history.every(round => !round.outcome.frames));
+  assert.equal(settlePlinko(settled, 1700), settled);
+});
+
+test('the previous version’s in-progress batch still pays out', () => {
+  const outcome = { game: 'plinko', payout: 75, drops: [{ multiplier: 3, frames: [260, 11] }] };
+  const legacy = { balance: 975, nextId: 2, history: [], pending: { id: 1, stake: 25, at: 0, outcome } };
+  const settled = settleRound(legacy, 1);
+  assert.equal(settled.balance, 1050);
+  assert.equal(settled.history[0].outcome.drops[0].frames, undefined);
 });
