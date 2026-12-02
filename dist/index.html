@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#100d16">
+  <meta name="description" content="Слоты, рулетка, краш, плинко и монетка на виртуальные жигрибы.">
+  <meta name="color-scheme" content="dark">
+  <title>Жигриб — игровое казино</title>
+  <link rel="icon" href="./assets/icon.png" type="image/png">
+  <link rel="stylesheet" href="./site.css">
+  <script type="module" src="./site.mjs"></script>
+</head>
+<body>
+  <header class="top">
+    <div class="shell top-inner">
+      <a class="brand" href="#lobby" aria-label="Жигриб, в лобби">
+        <img src="./assets/icon.png" alt="" width="40" height="40">
+        <span>Жигриб<small>ИГРОВОЕ КАЗИНО</small></span>
+      </a>
+      <nav class="tabs" id="tabs" aria-label="Разделы сайта"></nav>
+      <a class="balance" href="#wallet" id="balance" aria-label="Баланс"></a>
+    </div>
+  </header>
+  <main class="shell" id="main"></main>
+  <dialog id="rules" aria-labelledby="rules-title"></dialog>
+  <div class="toast" id="toast" role="status" hidden></div>
+  <noscript><p class="shell">Для запуска игр включите JavaScript в браузере.</p></noscript>
+</body>
+</html>
