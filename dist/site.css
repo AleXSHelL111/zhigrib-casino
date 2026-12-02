@@ -111,6 +111,8 @@ h1, h2, h3, p { margin: 0; }
 .game-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 320px); align-items: start; gap: 16px; }
 .game-board { border: 1px solid color-mix(in srgb, var(--game-color) 28%, var(--line)); background: radial-gradient(ellipse at 54% 26%, var(--game-shade), #191222 77%); border-radius: 19px; overflow: hidden; scroll-margin-top: 12px; }
 #stage { display: block; width: 100%; height: auto; }
+.board-actions { display: grid; justify-items: center; gap: 7px; padding: 6px 12px 11px; }
+.board-actions .bet-button { width: min(100%, 390px); touch-action: manipulation; }
 .result { min-height: 48px; display: flex; justify-content: space-between; align-items: center; gap: 9px; color: var(--muted); background: #1c1425; border-top: 1px solid var(--line); padding: 10px 14px; font-size: .88rem; font-weight: 700; }
 .result strong { flex-shrink: 0; }
 .win-details:not([hidden]) { display: flex; flex-wrap: wrap; gap: 5px 8px; padding: 0 14px 12px; background: #1c1425; }
@@ -122,11 +124,9 @@ legend { padding: 0; margin-bottom: 7px; font-size: .9rem; font-weight: 800; }
 #auto-cashout[aria-invalid='true']::placeholder { color: var(--loss); }
 .bet-input-wrap:has(#auto-cashout[aria-invalid='true']) + .option-help { color: var(--loss); }
 .plinko-fields .choice-field { margin-top: 11px; }
-.plinko-selects { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; }
+.plinko-selects { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
 .plinko-selects label { display: grid; gap: 4px; color: var(--muted); font-size: .79rem; }
 .plinko-selects select { appearance: none; font: 800 .9rem Manrope, system-ui, sans-serif; min-height: 43px; width: 100%; padding: 7px 22px 7px 8px; color: var(--text); border: 1px solid var(--line); border-radius: 8px; background: linear-gradient(45deg, transparent 48%, var(--muted) 50%) right 13px center / 5px 5px no-repeat, linear-gradient(135deg, var(--muted) 48%, transparent 50%) right 8px center / 5px 5px no-repeat, var(--raised); }
-.stake-total { display: flex; justify-content: space-between; gap: 8px; color: var(--muted); font-size: .86rem; }
-.stake-total strong { color: var(--text); }
 .plinko-results:not([hidden]) { display: grid; grid-template-columns: repeat(auto-fit, minmax(62px, 1fr)); gap: 6px; background: #1c1425; margin: 0; padding: 0 11px 11px; list-style-type: none; }
 .plinko-results li { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px; border: 1px solid var(--line); border-radius: 6px; }
 .plinko-results small { color: var(--muted); font-size: .71rem; }

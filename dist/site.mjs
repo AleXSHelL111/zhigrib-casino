@@ -1,15 +1,15 @@
 import {
   amount, cashOut, colorNames, crashMultiplier, describe, factor, gameIds, generateOutcome, minimumBet, newLedger,
-  openRound, parseAutoCashout, roundDuration, settleRound, sideNames, slotLines, startingBalance, startingBet, symbols, walletKey,
+  openRound, parseAutoCashout, roundDuration, settlePlinko, settleRound, sideNames, slotLines, startingBalance, startingBet, symbols, walletKey,
 } from './engine.mjs';
 import { drawStage, lineColors } from './stage.mjs';
-import { ballLabel, plinkoCounts, plinkoRates, plinkoRisk, plinkoSizes, plinkoSpeeds } from './plinko.mjs';
+import { ballLabel, plinkoRates, plinkoRisk, plinkoSizes, plinkoSpeeds } from './plinko.mjs';
 
 const games = {
   slots: { name: 'Слоты', caption: '9 линий выплат', accent: '#ff8cb9', shade: '#35182f', limit: '3×5', action: 'Крутить барабаны', playing: 'Барабаны крутятся…', rules: 'На каждой линии считайте совпадающие символы подряд, начиная с левого барабана. Три и более совпадений дают выплату по таблице. Выплаты по всем выигрышным линиям суммируются.' },
   roulette: { name: 'Рулетка', caption: 'Красное или чёрное', accent: '#ffc279', shade: '#38261e', limit: 'до ×36', action: 'Крутить колесо', playing: 'Колесо крутится…', rules: 'Выберите цвет. У колеса 37 равновероятных ячеек. Красное и чёрное дают ×2, зелёное зеро — ×36.' },
   crash: { name: 'Краш', caption: 'Ручной вывод или автовывод', accent: '#ff8c9f', shade: '#381b2b', limit: 'до ×30', action: 'Запустить', playing: 'Множитель растёт…', rules: 'После запуска множитель растёт от ×1. Можно забрать выплату вручную в любой момент до краша или заранее указать множитель автовывода. Автовывод срабатывает, если краш произойдёт строго после выбранного множителя.' },
-  plinko: { name: 'Плинко', caption: '8–16 ячеек · 3 сложности', accent: '#b5a5ff', shade: '#29214a', limit: 'до ×30', action: 'Бросить шарик', playing: 'Шарик падает…', rules: 'Выберите размер поля, сложность и число шариков. Ставка указана на один шарик. Выплаты за все попадания суммируются. С повышением сложности ячеек с прибылью меньше, а выплаты в крайних ячейках выше. Скорость влияет только на анимацию.' },
+  plinko: { name: 'Плинко', caption: '8–16 ячеек · 3 сложности', accent: '#b5a5ff', shade: '#29214a', limit: 'до ×30', action: 'Бросить шарик', playing: 'Шарик падает…', rules: 'Каждое нажатие «Бросить шарик» запускает один шарик со своей ставкой и выплатой. Можно бросать снова, пока другие шарики в полёте. С повышением сложности ячеек с прибылью меньше, а выплаты в крайних ячейках выше. Скорость влияет только на анимацию.' },
   coin: { name: 'Монетка', caption: 'Орёл или решка', accent: '#f3d87d', shade: '#362d20', limit: '×2', action: 'Подбросить', playing: 'Монетка летит…', rules: 'Обе стороны выпадают с одинаковой вероятностью. Если угадаете сторону, получите удвоенную ставку.' },
 };
 
@@ -27,7 +27,7 @@ const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)
 const date = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 const marks = '<span class="brand-mark" aria-hidden="true">Ж</span>';
 const choices = { roulette: 'red', coin: 'heads' };
-const plinko = { size: 8, risk: 'easy', count: 1, speed: 1 };
+const plinko = { size: 8, risk: 'easy', speed: 1 };
 let autoCashout = '';
 
 let ledger = newLedger();
@@ -55,6 +55,10 @@ function readLedger() {
   return ledger;
 }
 
+function plinkoSettings() {
+  return ledger.inFlight?.[0]?.outcome ?? (ledger.pending?.outcome.game === 'plinko' && ledger.pending.outcome.size ? ledger.pending.outcome : plinko);
+}
+
 function writeLedger(next) {
   if (!storage) return;
   try {
@@ -70,10 +74,11 @@ async function updateLedger(change) {
     const current = readLedger();
     const updated = change(current);
     if (updated !== current) writeLedger(updated);
+    ledger = updated;
+    refreshRound();
     return updated;
   };
-  ledger = navigator.locks ? await navigator.locks.request(walletKey, transaction) : transaction();
-  refreshRound();
+  return navigator.locks ? navigator.locks.request(walletKey, transaction) : transaction();
 }
 
 function toast(message) {
@@ -151,7 +156,6 @@ function options(game) {
     return `<fieldset id="choice-field" class="plinko-fields"><legend>Поле</legend>
       <div class="plinko-selects">
         <label for="plinko-size">Ячейки<select id="plinko-size">${plinkoSizes.map(size => `<option value="${size}">${size}</option>`).join('')}</select></label>
-        <label for="plinko-count">Шарики<select id="plinko-count">${plinkoCounts.map(count => `<option value="${count}">${count}</option>`).join('')}</select></label>
         <label for="plinko-speed">Скорость<select id="plinko-speed">${plinkoSpeeds.map(speed => `<option value="${speed}">${factor(speed)}</option>`).join('')}</select></label>
       </div>
       <fieldset class="choice-field"><legend>Сложность</legend>
@@ -179,6 +183,10 @@ function renderGame(game) {
       <div class="game-layout">
         <div class="game-board">
           <canvas id="stage" width="520" height="315" aria-label="Игровое поле: ${name}"></canvas>
+          <div class="board-actions">
+            <button type="submit" form="bet-form" class="primary bet-button" id="play"></button>
+            <p class="bet-help" id="bet-help"></p>
+          </div>
           <div class="result" id="result" role="status"></div>
           ${game === 'slots' ? '<div class="win-details" id="win-details" hidden></div>' : ''}
           ${game === 'plinko' ? '<ol class="plinko-results" id="plinko-results" aria-label="Выплаты за шарики" hidden></ol>' : ''}
@@ -191,9 +199,6 @@ function renderGame(game) {
               ${[10, 25, 50, 100].map(value => `<button type="button" data-stake="${value}">${value}</button>`).join('')}
             </div>
           </fieldset>
-          ${game === 'plinko' ? '<div class="stake-total"><span>Итого за бросок</span><strong id="stake-total"></strong></div>' : ''}
-          <button type="submit" class="primary bet-button" id="play"></button>
-          <p class="bet-help" id="bet-help"></p>
         </form>
       </div>
     </section>`;
@@ -222,13 +227,23 @@ function refreshRound() {
   clearTimeout(timer);
   cancelAnimationFrame(frame);
   const round = ledger.pending;
-  if (round) {
-    const left = Math.max(0, round.at + roundDuration(round.outcome) - Date.now());
-    timer = setTimeout(() => { void finish(round.id); }, left);
+  const flights = ledger.inFlight ?? [];
+  const fixedEnd = round ? round.at + roundDuration(round.outcome) : Infinity;
+  const flightEnd = flights.reduce((earliest, entry) => Math.min(earliest, entry.at + roundDuration(entry.outcome)), Infinity);
+  const deadline = Math.min(fixedEnd, flightEnd);
+  if (Number.isFinite(deadline)) {
+    timer = setTimeout(() => { void finish(fixedEnd <= flightEnd ? round.id : null); }, Math.max(0, deadline - Date.now()));
   }
   if (!gameIds.includes(page)) return;
 
   const active = round?.outcome.game === page;
+  const flying = page === 'plinko' ? flights : [];
+  const settings = plinkoSettings();
+  if (flying.length) {
+    plinko.size = settings.size;
+    plinko.risk = settings.risk;
+    plinko.speed = settings.speed;
+  }
   const last = ledger.history.find(({ outcome }) => outcome.game === page && (page !== 'plinko' || (
     (outcome.size ?? 9) === plinko.size && (outcome.risk ?? 'easy') === plinko.risk
   )));
@@ -236,8 +251,10 @@ function refreshRound() {
   const result = $('#result');
   let description = active ? games[page].playing : last ? describe(last.outcome) : 'Сделайте ставку для начала';
   if (active && page === 'plinko' && round.outcome.drops?.length > 1) description = `В игре ${ballLabel(round.outcome.drops.length)}`;
+  if (flying.length) description = `В полёте ${ballLabel(flying.length)}`;
   if (active && page === 'crash' && round.outcome.target) description += ` Автовывод ${factor(round.outcome.target)}`;
-  const resultAmount = !active && last ? `<strong class="${last.outcome.payout >= last.stake ? 'gain' : 'loss'}">${last.outcome.payout ? `${amount(last.outcome.payout)} Ж` : '0 Ж'}</strong>` : '';
+  const lastLandedDuringFlight = flying.length && last && last.at + roundDuration(last.outcome) >= flying[0].at;
+  const resultAmount = !active && last && (!flying.length || lastLandedDuringFlight) ? `<strong class="${last.outcome.payout >= last.stake ? 'gain' : 'loss'}">${amount(last.outcome.payout)} Ж</strong>` : '';
   const resultHtml = `<span>${description}</span>${resultAmount}`;
   if (result.innerHTML !== resultHtml) result.innerHTML = resultHtml;
   if (page === 'slots') {
@@ -248,7 +265,7 @@ function refreshRound() {
   }
   if (page === 'plinko') {
     const list = $('#plinko-results');
-    const drops = active ? null : last?.outcome.drops;
+    const drops = active || flying.length ? null : last?.outcome.drops;
     list.hidden = !(drops?.length > 1);
     list.innerHTML = drops?.length > 1 ? drops.map((drop, index) => `<li aria-label="Шарик ${index + 1}, ячейка ${drop.bucket + 1}"><small>№${index + 1} · ${factor(drop.multiplier)}</small><strong>${amount(drop.payout)} Ж</strong></li>`).join('') : '';
   }
@@ -257,13 +274,15 @@ function refreshRound() {
   const animate = () => {
     const elapsed = active ? Math.max(0, Date.now() - round.at) : 0;
     const canAnimate = active && (!prefersReducedMotion.matches || page === 'crash');
-    drawStage(canvas, page, canAnimate ? display : last, canAnimate, elapsed, plinko);
+    const visibleFlights = prefersReducedMotion.matches ? [] : flying;
+    const visibleResult = !flying.length || lastLandedDuringFlight ? last : null;
+    drawStage(canvas, page, canAnimate ? display : visibleResult, canAnimate, elapsed, settings, visibleFlights);
     if (active && page === 'crash') {
       const multiple = Math.min(crashMultiplier(elapsed), round.outcome.point);
       const label = `Забрать ${amount(Math.floor(round.stake * Math.round(multiple * 100) / 100))} Ж`;
       if ($('#play').textContent !== label) $('#play').textContent = label;
     }
-    if (canAnimate) frame = requestAnimationFrame(animate);
+    if (canAnimate || visibleFlights.length) frame = requestAnimationFrame(animate);
   };
   animate();
 }
@@ -274,42 +293,39 @@ function updateControls() {
   const fields = $('#bet-fields');
   const button = $('#play');
   const pick = $('#choice-field');
-  const count = page === 'plinko' ? plinko.count : 1;
-  const total = Number(bet) * count;
-  fields.disabled = Boolean(round) || changing;
-  if (pick) pick.disabled = Boolean(round) || changing;
+  const flying = Boolean(ledger.inFlight?.length);
+  const locked = Boolean(round) || changing || (flying && page !== 'plinko');
+  const stake = Number(bet);
+  fields.disabled = locked;
+  if (pick) pick.disabled = locked || flying;
   if (page === 'plinko') {
-    const selected = round?.outcome.game === 'plinko' && round.outcome.size ? round.outcome : plinko;
+    const selected = plinkoSettings();
     $('#plinko-size').value = selected.size;
-    $('#plinko-count').value = selected.drops?.length ?? selected.count ?? 1;
     $('#plinko-speed').value = selected.speed ?? 1;
-    $('#stake-total').textContent = `${amount(round?.outcome.game === 'plinko' ? round.stake : total)} Ж`;
     document.querySelectorAll('[data-risk]').forEach(item => item.setAttribute('aria-pressed', item.dataset.risk === selected.risk));
     $('#stage').setAttribute('aria-label', `Игровое поле: Плинко, ячеек ${selected.size}`);
   }
   if (page === 'crash') {
     $('#auto-cashout').value = cashout ? String(round.outcome.target ?? '').replace('.', ',') : autoCashout;
   }
-  button.disabled = changing || Boolean(round && !cashout);
-  if (!cashout) {
-    const action = count > 1 ? `Бросить ${ballLabel(count)}` : games[page].action;
-    button.textContent = round ? 'Раунд идёт…' : action;
-  }
+  button.disabled = locked && !cashout;
+  if (!cashout) button.textContent = locked ? 'Раунд идёт…' : games[page].action;
   const help = $('#bet-help');
-  if (!round && ledger.balance < minimumBet) {
+  if (!round && !flying && ledger.balance < minimumBet) {
     help.innerHTML = '<a href="#wallet">Получить жигрибы</a>';
   } else {
-    help.textContent = round ? 'Ставка принята' : total > ledger.balance ? 'Общая ставка превышает баланс' : `Минимальная ставка ${minimumBet} Ж${page === 'plinko' ? ' за шарик' : ''}`;
+    help.textContent = round ? 'Ставка принята' : stake > ledger.balance ? 'Ставка превышает баланс' : `Минимальная ставка ${minimumBet} Ж${page === 'plinko' ? ' за шарик' : ''}`;
   }
   document.querySelectorAll('[data-stake]').forEach(item => {
     item.setAttribute('aria-pressed', Number(item.dataset.stake) === Number(bet));
-    item.disabled = Number(item.dataset.stake) * count > ledger.balance;
+    item.disabled = Number(item.dataset.stake) > ledger.balance;
   });
 }
 
 async function finish(id, take = false) {
   const clickedAt = Date.now();
   await updateLedger(current => {
+    if (id === null) return settlePlinko(current);
     if (current.pending?.id !== id) return current;
     const round = current.pending;
     if (take) return settleRound(current, id, cashOut(round, clickedAt));
@@ -332,7 +348,7 @@ function showRules() {
       <h3>Линии выплат</h3><ol class="line-diagrams">${diagrams}</ol>`;
   }
   if (page === 'plinko') {
-    const selected = ledger.pending?.outcome.game === 'plinko' && ledger.pending.outcome.size ? ledger.pending.outcome : plinko;
+    const selected = plinkoSettings();
     payouts = `<h3>Множители ячеек · ${plinkoRisk[selected.risk].name}</h3><ol class="payout-grid">${plinkoRates(selected.size, selected.risk).map((value, index) =>
       `<li><small>№ ${index + 1}</small><strong>${factor(value)}</strong></li>`).join('')}</ol>`;
   }
@@ -343,13 +359,13 @@ function showRules() {
 document.addEventListener('click', event => {
   const target = event.target.closest('button, a[href^="#"]');
   if (!target) return;
-  if (target.hash && ledger.pending && target.hash !== window.location.hash) {
+  if (target.hash && (ledger.pending || ledger.inFlight?.length) && target.hash !== window.location.hash) {
     event.preventDefault();
     toast('Дождитесь окончания раунда.');
   }
   if (target.hasAttribute('data-rules')) showRules();
   if (target.hasAttribute('data-refill')) {
-    void updateLedger(current => !current.pending && current.balance < minimumBet ? { ...current, balance: current.balance + startingBalance } : current).then(render);
+    void updateLedger(current => !current.pending && !current.inFlight?.length && current.balance < minimumBet ? { ...current, balance: current.balance + startingBalance } : current).then(render);
   }
   if (target.dataset.stake) {
     $('#bet').value = bet = target.dataset.stake;
@@ -381,7 +397,7 @@ document.addEventListener('input', event => {
 });
 
 document.addEventListener('change', event => {
-  const field = { 'plinko-size': 'size', 'plinko-count': 'count', 'plinko-speed': 'speed' }[event.target.id];
+  const field = { 'plinko-size': 'size', 'plinko-speed': 'speed' }[event.target.id];
   if (!field) return;
   plinko[field] = Number(event.target.value);
   $('#bet').removeAttribute('aria-invalid');
@@ -398,12 +414,29 @@ document.addEventListener('submit', async event => {
     if (game === 'crash' && round.outcome.game === game) await finish(round.id, true);
     return;
   }
-  const perBall = Number(bet);
-  const stake = perBall * (game === 'plinko' ? plinko.count : 1);
-  if (perBall < minimumBet || stake > ledger.balance) {
+  const stake = Number(bet);
+  if (stake < minimumBet || stake > ledger.balance) {
     $('#bet').setAttribute('aria-invalid', 'true');
     $('#bet').focus();
-    $('#bet-help').textContent = perBall < minimumBet ? `Введите ставку от ${minimumBet} Ж` : 'Недостаточно жигрибов для ставки';
+    $('#bet-help').textContent = stake < minimumBet ? `Введите ставку от ${minimumBet} Ж` : 'Недостаточно жигрибов для ставки';
+    return;
+  }
+  if (game === 'plinko') {
+    const selection = { ...plinko };
+    try {
+      await updateLedger(ledger => {
+        const current = settlePlinko(ledger);
+        if (current.pending) return current;
+        if (stake > current.balance) {
+          toast('Недостаточно жигрибов для следующего шарика.');
+          return current;
+        }
+        const settings = current.inFlight?.[0]?.outcome ?? selection;
+        return openRound(current, stake, generateOutcome(game, stake, settings));
+      });
+    } catch (error) {
+      toast(error.message);
+    }
     return;
   }
   const target = game === 'crash' ? parseAutoCashout(autoCashout) : null;
@@ -415,19 +448,14 @@ document.addEventListener('submit', async event => {
   }
   changing = true;
   updateControls();
-  const pick = game === 'plinko' ? { ...plinko } : game === 'crash' ? target : choices[game];
+  const pick = game === 'crash' ? target : choices[game];
   try {
     await updateLedger(current => {
-      if (current.pending || stake > current.balance) return current;
-      return openRound(current, stake, generateOutcome(game, perBall, pick));
+      if (current.pending || current.inFlight?.length || stake > current.balance) return current;
+      return openRound(current, stake, generateOutcome(game, stake, pick));
     });
-    if (game === 'plinko' && page === game && ledger.pending?.outcome.game === game && window.innerWidth <= 650) {
-      const stage = $('#stage');
-      const rect = stage.getBoundingClientRect();
-      if (rect.top < 0 || rect.bottom > window.innerHeight - 60) stage.closest('.game-board').scrollIntoView({ block: 'start' });
-    }
-  } catch (error) {
-    toast(game === 'plinko' ? error.message : 'Раунд не запустился. Попробуйте ещё раз.');
+  } catch {
+    toast('Раунд не запустился. Попробуйте ещё раз.');
   } finally {
     changing = false;
     if (gameIds.includes(page)) updateControls();
@@ -460,11 +488,10 @@ document.addEventListener('visibilitychange', () => {
 ledger = readLedger();
 const recentCrash = [ledger.pending, ...ledger.history].find(round => round?.outcome.game === 'crash');
 autoCashout = String(recentCrash?.outcome.target ?? '').replace('.', ',');
-const recentPlinko = [ledger.pending, ...ledger.history].find(round => round?.outcome.game === 'plinko' && round.outcome.size);
+const recentPlinko = [ledger.inFlight?.[0], ledger.pending, ...ledger.history].find(round => round?.outcome.game === 'plinko' && round.outcome.size);
 if (recentPlinko) {
   plinko.size = recentPlinko.outcome.size;
   plinko.risk = recentPlinko.outcome.risk;
-  plinko.count = recentPlinko.outcome.drops?.length ?? 1;
   plinko.speed = recentPlinko.outcome.speed ?? 1;
 }
 render();

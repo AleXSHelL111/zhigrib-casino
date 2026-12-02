@@ -1,4 +1,4 @@
-import { ballLabel, legacyPlinkoRates, plinkoCounts, plinkoRates, plinkoRisk, plinkoSizes, plinkoSpacing, plinkoSpeeds, simulatePlinko } from './plinko.mjs';
+import { ballLabel, legacyPlinkoRates, plinkoRates, plinkoRisk, plinkoSizes, plinkoSpeeds, simulatePlinko } from './plinko.mjs';
 
 export const gameIds = ['slots', 'roulette', 'crash', 'plinko', 'coin'];
 export const startingBalance = 1000;
@@ -75,16 +75,10 @@ export function generateOutcome(game, bet, pick, random = Math.random) {
     case 'plinko': {
       const size = plinkoSizes.includes(pick?.size) ? pick.size : 8;
       const risk = Object.hasOwn(plinkoRisk, pick?.risk) ? pick.risk : 'easy';
-      const count = plinkoCounts.includes(pick?.count) ? pick.count : 1;
       const speed = plinkoSpeeds.includes(pick?.speed) ? pick.speed : 1;
-      const rates = plinkoRates(size, risk);
-      const drops = Array.from({ length: count }, () => {
-        const drop = simulatePlinko(size, random);
-        const multiplier = rates[drop.bucket];
-        return { ...drop, multiplier, payout: payout(bet, multiplier) };
-      });
-      const duration = Math.ceil(Math.max(...drops.map((drop, index) => drop.duration + index * plinkoSpacing)) / speed);
-      return { game, size, risk, speed, drops, duration, payout: drops.reduce((sum, drop) => sum + drop.payout, 0) };
+      const drop = simulatePlinko(size, random);
+      const multiplier = plinkoRates(size, risk)[drop.bucket];
+      return { ...drop, game, size, risk, speed, multiplier, duration: Math.ceil(drop.duration / speed), payout: payout(bet, multiplier) };
     }
     case 'coin': {
       const side = random() < 0.5 ? 'heads' : 'tails';
@@ -125,29 +119,51 @@ export function cashOut(round, now) {
 }
 
 export function newLedger() {
-  return { balance: startingBalance, nextId: 1, pending: null, history: [] };
+  return { balance: startingBalance, nextId: 1, pending: null, inFlight: [], history: [] };
 }
 
 export function openRound(ledger, stake, outcome, at = Date.now()) {
   if (ledger.pending || !Number.isSafeInteger(stake) || stake < minimumBet || stake > ledger.balance) return ledger;
-  return {
-    ...ledger,
-    balance: ledger.balance - stake,
-    nextId: ledger.nextId + 1,
-    pending: { id: ledger.nextId, stake, at, outcome },
-  };
+  const flights = ledger.inFlight ?? [];
+  const round = { id: ledger.nextId, stake, at, outcome };
+  const account = { ...ledger, balance: ledger.balance - stake, nextId: ledger.nextId + 1 };
+  if (outcome.game === 'plinko') return { ...account, inFlight: [...flights, round] };
+  return flights.length ? ledger : { ...account, pending: round };
+}
+
+function compactRound(round, outcome = completedOutcome(round)) {
+  const { frames, ...record } = outcome;
+  if (record.drops) record.drops = record.drops.map(({ frames, ...drop }) => drop);
+  return { ...round, outcome: record };
 }
 
 export function settleRound(ledger, id, outcome) {
   if (ledger.pending?.id !== id) return ledger;
-  const { frames, ...record } = outcome ?? completedOutcome(ledger.pending);
-  if (record.drops) record.drops = record.drops.map(({ frames, ...drop }) => drop);
-  const round = { ...ledger.pending, outcome: record };
+  const round = compactRound(ledger.pending, outcome);
   return {
     ...ledger,
     balance: ledger.balance + round.outcome.payout,
     pending: null,
     history: [round, ...ledger.history].slice(0, 100),
+  };
+}
+
+export function settlePlinko(ledger, now = Date.now()) {
+  const flying = [];
+  const landed = [];
+  for (const round of ledger.inFlight ?? []) {
+    const deadline = round.at + roundDuration(round.outcome);
+    if (deadline <= now) landed.push({ round, deadline });
+    else flying.push(round);
+  }
+  if (!landed.length) return ledger;
+  landed.sort((a, b) => b.deadline - a.deadline || b.round.id - a.round.id);
+  const history = landed.map(({ round }) => compactRound(round));
+  return {
+    ...ledger,
+    inFlight: flying,
+    balance: ledger.balance + history.reduce((sum, round) => sum + round.outcome.payout, 0),
+    history: [...history, ...ledger.history].slice(0, 100),
   };
 }
 

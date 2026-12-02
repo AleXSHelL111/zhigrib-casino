@@ -213,23 +213,30 @@ function plinkoPosition(drop, elapsed) {
 
 const ballColors = ['#f4e5ff', '#aff7fa', '#f8c3ff', '#ffe1a3', '#beeebc'];
 
-function drawPlinko(ctx, outcome, progress, elapsed, settings, verticalScale) {
-  const size = outcome?.size ?? (outcome?.path ? 9 : settings.size);
-  const rates = outcome?.path ? legacyPlinkoRates : plinkoRates(size, outcome?.risk ?? settings.risk);
+function drawPlinko(ctx, outcome, progress, elapsed, settings, verticalScale, flights) {
+  const field = flights[0]?.outcome ?? outcome;
+  const size = field?.size ?? (field?.path ? 9 : settings.size);
+  const rates = field?.path ? legacyPlinkoRates : plinkoRates(size, field?.risk ?? settings.risk);
   const { left, right, slot, chuteY, landingY, ballRadius, pegRadius, pegs, rails } = plinkoBoard(size);
   const yPos = y => y * verticalScale;
   const center = index => left + (index + 0.5) * slot;
   const balls = [];
   const landings = new Map();
-  if (!outcome) balls.push({ x: 260, y: 11, color: ballColors[0] });
-  else (outcome.drops ?? [outcome]).forEach((drop, index) => {
-    const time = elapsed * (outcome.speed ?? 1) - index * plinkoSpacing;
-    if (progress < 1 && time < 0) return;
+  const placeBall = (drop, colorIndex, time, finished) => {
+    if (!finished && time < 0) return;
     const landed = drop.landing ?? [center(drop.bucket), landingY];
-    const [x, y] = progress < 1 ? plinkoPosition(drop, time) ?? landed : landed;
-    if (progress === 1 || y >= landingY) landings.set(drop.bucket, (landings.get(drop.bucket) ?? 0) + 1);
-    balls.push({ x, y, color: ballColors[index % ballColors.length] });
-  });
+    const [x, y] = finished ? landed : plinkoPosition(drop, time) ?? landed;
+    if (y >= landingY) landings.set(drop.bucket, (landings.get(drop.bucket) ?? 0) + 1);
+    balls.push({ x, y, color: ballColors[colorIndex % ballColors.length] });
+  };
+  if (outcome) {
+    (outcome.drops ?? [outcome]).forEach((drop, index) => {
+      placeBall(drop, index, elapsed * (outcome.speed ?? 1) - index * plinkoSpacing, progress === 1);
+    });
+  }
+  const now = Date.now();
+  for (const flight of flights) placeBall(flight.outcome, flight.id, (now - flight.at) * flight.outcome.speed, false);
+  if (!outcome && !flights.length) balls.push({ x: 260, y: 11, color: ballColors[0] });
 
   rails.forEach(points => line(ctx, points.map(([x, y]) => [x, yPos(y)]), 2, '#6d5997'));
   line(ctx, [[left, yPos(chuteY)], [left, yPos(landingY)]], 2, '#6d5997');
@@ -293,7 +300,7 @@ const mobileViews = {
 };
 const wideView = { x: 0, y: 0, width, height };
 
-export function drawStage(canvas, game, round, active, elapsed, settings) {
+export function drawStage(canvas, game, round, active, elapsed, settings, flights = []) {
   const view = window.innerWidth <= 650 ? mobileViews[game] : wideView;
   const pixels = (canvas.clientWidth || view.width) * Math.min(2, window.devicePixelRatio || 1);
   const scale = pixels / view.width;
@@ -311,5 +318,5 @@ export function drawStage(canvas, game, round, active, elapsed, settings) {
   let progress = 1;
   if (active && duration > 0) progress = Math.min(elapsed / duration, 1);
   if (!round && game === 'plinko') progress = 0;
-  drawers[game](ctx, outcome, progress, elapsed, settings, view.verticalScale ?? 1);
+  drawers[game](ctx, outcome, progress, elapsed, settings, view.verticalScale ?? 1, flights);
 }
