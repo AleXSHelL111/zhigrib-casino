@@ -1,5 +1,5 @@
 import { crashMultiplier, factor, rouletteColor, rouletteWheel, roundDuration, slotLines, slotStopTime, symbols } from './engine.mjs';
-import { legacyPlinkoRates, plinkoBoard, plinkoFrameMs, plinkoRates } from './plinko.mjs';
+import { legacyPlinkoRates, plinkoBoard, plinkoFrameMs, plinkoRates, plinkoSpacing } from './plinko.mjs';
 
 const width = 520;
 const height = 315;
@@ -201,39 +201,57 @@ function drawCrash(ctx, outcome, progress, elapsed) {
   text(ctx, ended ? 'КРАШ' : last ? (outcome.auto ? 'АВТОВЫВОД' : 'ВЫПЛАТА') : outcome ? 'В ПОЛЁТЕ' : 'К СТАРТУ', 260, 191, 16, '#dac5e8');
 }
 
-function drawPlinko(ctx, outcome, progress, elapsed, settings) {
+function plinkoPosition(drop, elapsed) {
+  const { frames, landing } = drop;
+  if (!frames) return landing;
+  const last = frames.length / 2 - 1;
+  const index = Math.min(last, elapsed / plinkoFrameMs);
+  const current = Math.floor(index) * 2;
+  const next = Math.min(current + 2, last * 2);
+  return [0, 1].map(axis => frames[current + axis] + (frames[next + axis] - frames[current + axis]) * (index % 1));
+}
+
+const ballColors = ['#f4e5ff', '#aff7fa', '#f8c3ff', '#ffe1a3', '#beeebc'];
+
+function drawPlinko(ctx, outcome, progress, elapsed, settings, verticalScale) {
   const size = outcome?.size ?? (outcome?.path ? 9 : settings.size);
   const rates = outcome?.path ? legacyPlinkoRates : plinkoRates(size, outcome?.risk ?? settings.risk);
   const { left, right, slot, chuteY, landingY, ballRadius, pegRadius, pegs, rails } = plinkoBoard(size);
+  const yPos = y => y * verticalScale;
   const center = index => left + (index + 0.5) * slot;
-  const frames = outcome?.frames;
-  const lastFrame = frames ? frames.length / 2 - 1 : 0;
-  const frame = Math.min(lastFrame, elapsed / plinkoFrameMs);
-  const previous = Math.floor(frame) * 2;
-  const next = Math.min(previous + 2, lastFrame * 2);
-  const fraction = frame % 1;
-  const from = coordinate => frames[previous + coordinate] + (frames[next + coordinate] - frames[previous + coordinate]) * fraction;
-  const binCenter = outcome ? center(outcome.bucket) : 260;
-  const [x, y] = frames && progress < 1 ? [from(0), from(1)] : outcome?.landing ?? (outcome ? [binCenter, landingY] : [260, 11]);
+  const balls = [];
+  const landings = new Map();
+  if (!outcome) balls.push({ x: 260, y: 11, color: ballColors[0] });
+  else (outcome.drops ?? [outcome]).forEach((drop, index) => {
+    const time = elapsed * (outcome.speed ?? 1) - index * plinkoSpacing;
+    if (progress < 1 && time < 0) return;
+    const landed = drop.landing ?? [center(drop.bucket), landingY];
+    const [x, y] = progress < 1 ? plinkoPosition(drop, time) ?? landed : landed;
+    if (progress === 1 || y >= landingY) landings.set(drop.bucket, (landings.get(drop.bucket) ?? 0) + 1);
+    balls.push({ x, y, color: ballColors[index % ballColors.length] });
+  });
 
-  if (rails) rails.forEach(points => line(ctx, points, 2, '#6d5997'));
-  line(ctx, [[left, chuteY], [left, landingY]], 2, '#6d5997');
-  line(ctx, [[right, chuteY], [right, landingY]], 2, '#6d5997');
+  rails.forEach(points => line(ctx, points.map(([x, y]) => [x, yPos(y)]), 2, '#6d5997'));
+  line(ctx, [[left, yPos(chuteY)], [left, yPos(landingY)]], 2, '#6d5997');
+  line(ctx, [[right, yPos(chuteY)], [right, yPos(landingY)]], 2, '#6d5997');
   for (const [px, py] of pegs) {
-    const touching = Math.hypot(x - px, y - py) < 1.17 * (ballRadius + pegRadius);
-    if (touching) circle(ctx, px, py, pegRadius + 3.5, '#826bb1');
-    circle(ctx, px, py, pegRadius, touching ? '#f4e3ff' : '#bbaaef');
+    const touching = balls.some(({ x, y }) => Math.hypot(x - px, y - py) < 1.17 * (ballRadius + pegRadius));
+    if (touching) circle(ctx, px, yPos(py), pegRadius + 3.5, '#826bb1');
+    circle(ctx, px, yPos(py), pegRadius, touching ? '#f4e3ff' : '#bbaaef');
   }
   rates.forEach((multiplier, index) => {
-    const landed = outcome?.bucket === index && y >= landingY;
+    const hits = landings.get(index) ?? 0;
     const color = multiplier >= 2 ? '#f4b0fa' : multiplier >= 1 ? '#cac0ff' : '#afa1d0';
     const x = center(index);
-    if (index > 0) line(ctx, [[x - slot / 2, chuteY], [x - slot / 2, landingY]], 1.5, '#6d5997');
-    box(ctx, x - slot / 2 + 1.5, 259, slot - 3, 24, 5, landed ? color : multiplier >= 1 ? '#463166' : '#30283f');
-    text(ctx, factor(multiplier), x, 272, size > 13 ? 9.5 : 12, landed ? '#211432' : color);
+    if (index > 0) line(ctx, [[x - slot / 2, yPos(chuteY)], [x - slot / 2, yPos(landingY)]], 1.5, '#6d5997');
+    box(ctx, x - slot / 2 + 1.5, yPos(259), slot - 3, 24, 5, hits ? color : multiplier >= 1 ? '#463166' : '#30283f');
+    text(ctx, factor(multiplier), x, yPos(259) + 12, size > 13 ? 9.5 : 12, hits ? '#211432' : color);
+    if (hits > 1) text(ctx, hits, x, yPos(248), 12, '#f4e5ff');
   });
-  circle(ctx, x, y, ballRadius + 2, '#a98bfb70');
-  circle(ctx, x, y, ballRadius, '#f4e5ff');
+  for (const { x, y, color } of balls) {
+    circle(ctx, x, yPos(y), ballRadius + 2, '#a98bfb70');
+    circle(ctx, x, yPos(y), ballRadius, color);
+  }
 }
 
 function drawCoin(ctx, outcome, progress) {
@@ -266,21 +284,32 @@ function drawCoin(ctx, outcome, progress) {
 
 const drawers = { slots: drawSlots, roulette: drawRoulette, crash: drawCrash, plinko: drawPlinko, coin: drawCoin };
 
+const mobileViews = {
+  slots: { x: 13, y: 11, width: 494, height: 296 },
+  roulette: { x: 103, y: 0, width: 314, height: 315 },
+  crash: { x: 19, y: 25, width: 482, height: 273 },
+  plinko: { x: 14, y: 0, width: 492, height: 377, verticalScale: 1.22 },
+  coin: { x: 100, y: 0, width: 320, height: 294 },
+};
+const wideView = { x: 0, y: 0, width, height };
+
 export function drawStage(canvas, game, round, active, elapsed, settings) {
-  const scale = Math.min(2, window.devicePixelRatio || 1);
-  const scaledWidth = Math.round(width * scale);
-  const scaledHeight = Math.round(height * scale);
+  const view = window.innerWidth <= 650 ? mobileViews[game] : wideView;
+  const pixels = (canvas.clientWidth || view.width) * Math.min(2, window.devicePixelRatio || 1);
+  const scale = pixels / view.width;
+  const scaledWidth = Math.round(pixels);
+  const scaledHeight = Math.round(view.height * scale);
   if (canvas.width !== scaledWidth || canvas.height !== scaledHeight) {
     canvas.width = scaledWidth;
     canvas.height = scaledHeight;
   }
   const ctx = canvas.getContext('2d');
-  ctx.setTransform(scale, 0, 0, scale, 0, 0);
-  ctx.clearRect(0, 0, width, height);
+  ctx.setTransform(scale, 0, 0, scale, -view.x * scale, -view.y * scale);
+  ctx.clearRect(view.x, view.y, view.width + 1, view.height + 1);
   const outcome = round?.outcome;
   const duration = outcome ? roundDuration(outcome) : 0;
   let progress = 1;
   if (active && duration > 0) progress = Math.min(elapsed / duration, 1);
   if (!round && game === 'plinko') progress = 0;
-  drawers[game](ctx, outcome, progress, elapsed, settings);
+  drawers[game](ctx, outcome, progress, elapsed, settings, view.verticalScale ?? 1);
 }

@@ -1,12 +1,19 @@
 import { Box, Circle, Vec2, World } from './planck.mjs';
 
 export const plinkoSizes = Array.from({ length: 9 }, (_, index) => 8 + index);
+export const plinkoCounts = Array.from({ length: 10 }, (_, index) => index + 1);
+export const plinkoSpeeds = [1, 1.5, 2, 3];
+export const plinkoSpacing = 170;
 export const plinkoRisk = {
   easy: { name: 'Легко', floor: [0.8], firstWin: 1.15, max: 4 },
   medium: { name: 'Средне', floor: [0.55, 0.85], firstWin: 1.45, max: 12 },
   hard: { name: 'Сложно', floor: [0.2, 0.45, 0.75], firstWin: 2, max: 30 },
 };
 export const legacyPlinkoRates = [8, 2, 1.4, 0.8, 0.4, 0.8, 1.4, 2, 8];
+
+export function ballLabel(count) {
+  return `${count} ${count === 1 ? 'шарик' : count < 5 ? 'шарика' : 'шариков'}`;
+}
 
 export function plinkoRates(size, risk) {
   const { floor, firstWin, max } = plinkoRisk[risk];

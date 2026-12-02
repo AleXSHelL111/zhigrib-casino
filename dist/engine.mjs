@@ -1,4 +1,4 @@
-import { legacyPlinkoRates, plinkoRates, plinkoRisk, plinkoSizes, simulatePlinko } from './plinko.mjs';
+import { ballLabel, legacyPlinkoRates, plinkoCounts, plinkoRates, plinkoRisk, plinkoSizes, plinkoSpacing, plinkoSpeeds, simulatePlinko } from './plinko.mjs';
 
 export const gameIds = ['slots', 'roulette', 'crash', 'plinko', 'coin'];
 export const startingBalance = 1000;
@@ -75,9 +75,16 @@ export function generateOutcome(game, bet, pick, random = Math.random) {
     case 'plinko': {
       const size = plinkoSizes.includes(pick?.size) ? pick.size : 8;
       const risk = Object.hasOwn(plinkoRisk, pick?.risk) ? pick.risk : 'easy';
-      const drop = simulatePlinko(size, random);
-      const multiplier = plinkoRates(size, risk)[drop.bucket];
-      return { game, size, risk, multiplier, ...drop, payout: payout(bet, multiplier) };
+      const count = plinkoCounts.includes(pick?.count) ? pick.count : 1;
+      const speed = plinkoSpeeds.includes(pick?.speed) ? pick.speed : 1;
+      const rates = plinkoRates(size, risk);
+      const drops = Array.from({ length: count }, () => {
+        const drop = simulatePlinko(size, random);
+        const multiplier = rates[drop.bucket];
+        return { ...drop, multiplier, payout: payout(bet, multiplier) };
+      });
+      const duration = Math.ceil(Math.max(...drops.map((drop, index) => drop.duration + index * plinkoSpacing)) / speed);
+      return { game, size, risk, speed, drops, duration, payout: drops.reduce((sum, drop) => sum + drop.payout, 0) };
     }
     case 'coin': {
       const side = random() < 0.5 ? 'heads' : 'tails';
@@ -134,6 +141,7 @@ export function openRound(ledger, stake, outcome, at = Date.now()) {
 export function settleRound(ledger, id, outcome) {
   if (ledger.pending?.id !== id) return ledger;
   const { frames, ...record } = outcome ?? completedOutcome(ledger.pending);
+  if (record.drops) record.drops = record.drops.map(({ frames, ...drop }) => drop);
   const round = { ...ledger.pending, outcome: record };
   return {
     ...ledger,
@@ -162,7 +170,11 @@ export function describe(outcome) {
     }
     case 'roulette': return `${outcome.number} · ${colorNames[rouletteColor(outcome.number)]}`;
     case 'crash': return outcome.cashout === null ? `Краш на ${factor(outcome.point)}` : `${outcome.auto ? 'Автовывод' : 'Забрали на'} ${factor(outcome.cashout)}`;
-    case 'plinko': return `Ячейка ${factor(outcome.multiplier ?? legacyPlinkoRates[outcome.bucket])}`;
+    case 'plinko': {
+      if (outcome.drops?.length > 1) return `Выплата за ${ballLabel(outcome.drops.length)}`;
+      const drop = outcome.drops?.[0] ?? outcome;
+      return `Ячейка ${factor(drop.multiplier ?? legacyPlinkoRates[drop.bucket])}`;
+    }
     case 'coin': return outcome.side === 'heads' ? 'Выпал орёл' : 'Выпала решка';
   }
 }

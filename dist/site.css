@@ -107,8 +107,9 @@ h1, h2, h3, p { margin: 0; }
 .game-heading p { color: var(--muted); margin-top: 6px; }
 .rule-button { border: 1px solid var(--line); color: var(--text); background: var(--panel); border-radius: 10px; min-height: 40px; padding: 6px 12px; flex-shrink: 0; font-size: .85rem; font-weight: 800; }
 .rule-button:hover { border-color: var(--game-color); }
-.game-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(260px, .53fr); align-items: start; gap: 15px; }
-.game-board { border: 1px solid color-mix(in srgb, var(--game-color) 28%, var(--line)); background: radial-gradient(ellipse at 54% 26%, var(--game-shade), #191222 77%); border-radius: 19px; overflow: hidden; }
+#main:has(.game-page) { max-width: 1330px; width: calc(100% - 48px); }
+.game-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 320px); align-items: start; gap: 16px; }
+.game-board { border: 1px solid color-mix(in srgb, var(--game-color) 28%, var(--line)); background: radial-gradient(ellipse at 54% 26%, var(--game-shade), #191222 77%); border-radius: 19px; overflow: hidden; scroll-margin-top: 12px; }
 #stage { display: block; width: 100%; height: auto; }
 .result { min-height: 48px; display: flex; justify-content: space-between; align-items: center; gap: 9px; color: var(--muted); background: #1c1425; border-top: 1px solid var(--line); padding: 10px 14px; font-size: .88rem; font-weight: 700; }
 .result strong { flex-shrink: 0; }
@@ -121,9 +122,15 @@ legend { padding: 0; margin-bottom: 7px; font-size: .9rem; font-weight: 800; }
 #auto-cashout[aria-invalid='true']::placeholder { color: var(--loss); }
 .bet-input-wrap:has(#auto-cashout[aria-invalid='true']) + .option-help { color: var(--loss); }
 .plinko-fields .choice-field { margin-top: 11px; }
-.plinko-fields .option-help { margin-top: 7px; }
-.size-label { color: var(--muted); font-size: .88rem; margin-right: 7px; }
-#plinko-size { appearance: none; font: 800 .9rem Manrope, system-ui, sans-serif; min-height: 43px; min-width: 68px; padding: 7px 25px 7px 10px; color: var(--text); border: 1px solid var(--line); border-radius: 8px; background: linear-gradient(45deg, transparent 48%, var(--muted) 50%) right 13px center / 5px 5px no-repeat, linear-gradient(135deg, var(--muted) 48%, transparent 50%) right 8px center / 5px 5px no-repeat, var(--raised); }
+.plinko-selects { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; }
+.plinko-selects label { display: grid; gap: 4px; color: var(--muted); font-size: .79rem; }
+.plinko-selects select { appearance: none; font: 800 .9rem Manrope, system-ui, sans-serif; min-height: 43px; width: 100%; padding: 7px 22px 7px 8px; color: var(--text); border: 1px solid var(--line); border-radius: 8px; background: linear-gradient(45deg, transparent 48%, var(--muted) 50%) right 13px center / 5px 5px no-repeat, linear-gradient(135deg, var(--muted) 48%, transparent 50%) right 8px center / 5px 5px no-repeat, var(--raised); }
+.stake-total { display: flex; justify-content: space-between; gap: 8px; color: var(--muted); font-size: .86rem; }
+.stake-total strong { color: var(--text); }
+.plinko-results:not([hidden]) { display: grid; grid-template-columns: repeat(auto-fit, minmax(62px, 1fr)); gap: 6px; background: #1c1425; margin: 0; padding: 0 11px 11px; list-style-type: none; }
+.plinko-results li { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px; border: 1px solid var(--line); border-radius: 6px; }
+.plinko-results small { color: var(--muted); font-size: .71rem; }
+.plinko-results strong { font-size: .83rem; }
 .options, .presets { display: flex; gap: 6px; }
 .options button, .presets button { flex: 1; min-height: 39px; color: var(--muted); border: 1px solid var(--line); border-radius: 8px; background: var(--raised); padding: 4px 3px; font-size: .81rem; font-weight: 800; }
 .option { display: flex; align-items: center; justify-content: center; gap: 5px; }
@@ -166,6 +173,7 @@ dialog h3 { margin-top: 15px; font-size: 1rem; }
 
 @media (max-width: 935px) {
   .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .game-layout { grid-template-columns: minmax(0, 1fr); }
 }
 
 @media (max-width: 650px) {
@@ -193,8 +201,10 @@ dialog h3 { margin-top: 15px; font-size: 1rem; }
   .card-art { width: min(100%, 107px); top: -1px; right: 0; }
   .card-copy h3 { font-size: 1.02rem; }
   .card-copy span { font-size: .72rem; }
+  #main:has(.game-page) { width: calc(100% - 16px); }
   .game-layout { grid-template-columns: minmax(0, 1fr); gap: 10px; }
   .game-heading { margin-top: 9px; margin-bottom: 11px; }
+  .game-heading, .breadcrumbs { padding-inline: 5px; }
   .bet-panel { padding: 11px; gap: 10px; }
   .toast { bottom: calc(66px + env(safe-area-inset-bottom)); }
 }
