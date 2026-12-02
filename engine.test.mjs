@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  cashOut, generateOutcome, newLedger, openRound, rouletteColor, rouletteWheel,
-  roundDuration, settleRound,
+  cashOut, describe, generateOutcome, newLedger, openRound, parseAutoCashout, rouletteColor, rouletteWheel,
+  roundDuration, scoreSlots, settleRound,
 } from './dist/engine.mjs';
+import { plinkoBoard, plinkoRates, plinkoSizes } from './dist/plinko.mjs';
 
 test('virtual balance survives reloading a pending round and settles exactly once', () => {
   const start = newLedger();
@@ -30,15 +31,62 @@ test('crash pays a timely cashout and rejects one at the deadline', () => {
   assert.equal(cashOut(pending, 1000 + roundDuration(result)).payout, 0);
 });
 
-test('slot combinations, roulette colors and Plinko path determine the displayed payout', () => {
-  let rolls = [0, 0.1, 0.5];
-  assert.equal(generateOutcome('slots', 25, undefined, () => rolls.shift()).payout, 37);
-  assert.equal(generateOutcome('slots', 25, undefined, () => 0.95).payout, 600);
+test('auto cashout settles at its exact target even after reload and loses a tie', () => {
+  assert.equal(parseAutoCashout(''), null);
+  assert.equal(parseAutoCashout('2,15'), 2.15);
+  assert.ok(Number.isNaN(parseAutoCashout('30')));
+  assert.ok(Number.isNaN(parseAutoCashout('1,015')));
+  const outcome = generateOutcome('crash', 100, 2.15, () => 0.76);
+  const ledger = JSON.parse(JSON.stringify(openRound(newLedger(), 100, outcome, 1000)));
+  const { pending } = ledger;
+  assert.equal(cashOut(pending, 1500).auto, undefined);
+  assert.equal(cashOut(pending, 1000 + roundDuration(outcome)).cashout, 2.15);
+  const settled = settleRound(ledger, pending.id);
+  assert.equal(settled.balance, 1115);
+  assert.equal(settled.history[0].outcome.auto, true);
+  assert.equal(settleRound(settled, pending.id), settled);
+  const reserve = openRound(newLedger(), 100, { ...outcome, target: outcome.point });
+  assert.equal(settleRound(reserve, reserve.pending.id).history[0].outcome.payout, 0);
+});
+
+test('slots use five reels, nine lines and consecutive matches from the first reel', () => {
+  const grid = [[0, 0, 0, 1, 0], [1, 2, 1, 1, 1], [2, 1, 2, 3, 4]];
+  assert.deepEqual(scoreSlots(grid), [
+    { line: 1, symbol: 0, count: 3, multiplier: 1.25 },
+    { line: 8, symbol: 1, count: 3, multiplier: 1.5 },
+  ]);
+  const outcome = generateOutcome('slots', 25, undefined, () => 0.95);
+  assert.deepEqual(outcome.grid.map(row => row.length), [5, 5, 5]);
+  assert.equal(outcome.wins.length, 9);
+  assert.equal(outcome.payout, 25 * 80 * 9);
+  assert.equal(describe({ game: 'slots', reels: [5, 5, 5] }), 'Семёрки ×24');
+});
+
+test('roulette colors retain their payouts', () => {
   assert.equal(rouletteWheel.filter(value => rouletteColor(value) === 'red').length, 18);
   assert.equal(rouletteWheel.filter(value => rouletteColor(value) === 'black').length, 18);
   assert.equal(generateOutcome('roulette', 25, 'green', () => 0).payout, 900);
 
-  const plinko = generateOutcome('plinko', 25, undefined, () => 0.6);
-  assert.equal(plinko.bucket, 8);
-  assert.equal(plinko.payout, 200);
+});
+
+test('Plinko pays the physical landing pocket and stores a compact history', () => {
+  let seed = 891233;
+  const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
+  for (const size of plinkoSizes) {
+    const profiles = ['easy', 'medium', 'hard'].map(risk => plinkoRates(size, risk));
+    const wins = profiles.map(rates => rates.filter(rate => rate > 1).length);
+    assert.ok(wins[0] > wins[1] && wins[1] > wins[2]);
+    assert.deepEqual(profiles.map(rates => Math.max(...rates)), [4, 12, 30]);
+    for (const rates of profiles) assert.deepEqual(rates, rates.slice().reverse());
+
+    const outcome = generateOutcome('plinko', 25, { size, risk: 'hard' }, random);
+    const { left, slot, landingY } = plinkoBoard(size);
+    assert.equal(outcome.bucket, Math.floor((outcome.landing[0] - left) / slot));
+    assert.ok(outcome.landing[1] >= landingY);
+    assert.ok(outcome.frames.some((value, index, frames) => index > 1 && index % 2 && value < frames[index - 2]));
+    assert.equal(outcome.payout, Math.floor(25 * Math.round(profiles[2][outcome.bucket] * 100) / 100));
+    const ledger = openRound(newLedger(), 25, outcome);
+    assert.equal(settleRound(ledger, 1).history[0].outcome.frames, undefined);
+  }
+  assert.equal(describe({ game: 'plinko', path: [], bucket: 4 }), 'Ячейка ×0,4');
 });
