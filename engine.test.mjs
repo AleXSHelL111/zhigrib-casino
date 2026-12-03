@@ -4,7 +4,7 @@ import {
   cashOut, describe, generateOutcome, newLedger, openRound, parseAutoCashout, rouletteColor, rouletteWheel,
   roundDuration, scoreSlots, settlePlinko, settleRound,
 } from './dist/engine.mjs';
-import { plinkoBoard, plinkoRates, plinkoSizes } from './dist/plinko.mjs';
+import { plinkoBoard, plinkoEdgeChance, plinkoHardEdge, plinkoRates, plinkoSizes } from './dist/plinko.mjs';
 
 test('virtual balance survives reloading a pending round and settles exactly once', () => {
   const start = newLedger();
@@ -76,7 +76,7 @@ test('Plinko pays the physical landing pocket and stores a compact history', () 
     const profiles = ['easy', 'medium', 'hard'].map(risk => plinkoRates(size, risk));
     const wins = profiles.map(rates => rates.filter(rate => rate > 1).length);
     assert.ok(wins[0] > wins[1] && wins[1] > wins[2]);
-    assert.deepEqual(profiles.map(rates => Math.max(...rates)), [4, 12, 30]);
+    assert.deepEqual(profiles.map(rates => Math.max(...rates)), [4, 12, plinkoHardEdge(size)]);
     for (const rates of profiles) assert.deepEqual(rates, rates.slice().reverse());
 
     const outcome = generateOutcome('plinko', 25, { size, risk: 'hard' }, random);
@@ -90,6 +90,27 @@ test('Plinko pays the physical landing pocket and stores a compact history', () 
     assert.equal(settlePlinko(ledger, outcome.duration).history[0].outcome.frames, undefined);
   }
   assert.equal(describe({ game: 'plinko', path: [], bucket: 4 }), 'Ячейка ×0,4');
+});
+
+test('Plinko jackpots grow with size, and the edge selection matches the physical landing', () => {
+  assert.deepEqual(plinkoSizes.map(plinkoHardEdge), [30, 47, 72, 112, 173, 268, 416, 645, 1000]);
+  for (const size of plinkoSizes) assert.equal(plinkoEdgeChance(size) * plinkoHardEdge(size), 0.5);
+  for (const selection of [0, 0.9]) {
+    let seed = 891233;
+    let first = true;
+    const random = () => {
+      if (first) {
+        first = false;
+        return selection;
+      }
+      return (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
+    };
+    const outcome = generateOutcome('plinko', 25, { size: 16, risk: 'hard' }, random);
+    const { left, slot } = plinkoBoard(16);
+    assert.equal(outcome.bucket, Math.floor((outcome.landing[0] - left) / slot));
+    assert.equal([0, 15].includes(outcome.bucket), selection === 0);
+    if (selection === 0) assert.equal(outcome.payout, 25000);
+  }
 });
 
 test('Plinko speed preserves the trajectory and payout', () => {
