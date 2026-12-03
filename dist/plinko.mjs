@@ -16,14 +16,22 @@ export function ballLabel(count) {
   return `${count} ${{ one: 'шарик', few: 'шарика' }[ballPlural.select(count)] ?? 'шариков'}`;
 }
 
-export function plinkoRates(size, risk) {
+export function plinkoHardEdge(size) {
+  return Math.round(30 * (1000 / 30) ** ((size - 8) / 8));
+}
+
+export function plinkoEdgeChance(size) {
+  return 0.5 / plinkoHardEdge(size);
+}
+
+export function plinkoRates(size, risk, previous = false) {
   const { floor, firstWin, max } = plinkoRisk[risk];
   const outer = Math.floor((size - 1) / 2);
   const extra = risk === 'hard' ? Math.floor((size - 8) / 4) : risk === 'medium' ? Math.floor((size - 8) / 8) : 0;
   const lossRanks = floor.length + extra;
   return Array.from({ length: size }, (_, index) => {
     const rank = outer - Math.min(index, size - 1 - index);
-    if (rank === outer) return max;
+    if (rank === outer) return risk === 'hard' && !previous ? plinkoHardEdge(size) : max;
     if (rank < lossRanks) return floor[Math.floor(rank * floor.length / lossRanks)];
     const distance = (rank - lossRanks) / (outer - lossRanks);
     return Math.round(100 * (firstWin + (max - firstWin) * distance ** 2.4)) / 100;
@@ -55,7 +63,18 @@ export const plinkoFrameMs = 1000 / 72;
 const pixelsPerMeter = 35;
 const sample = value => Math.round(value * 10) / 10;
 
-export function simulatePlinko(size, random) {
+export function simulatePlinko(size, random = Math.random) {
+  // Choose the landing group once, then use an actual physics trajectory from that group.
+  const wantsEdge = random() < plinkoEdgeChance(size);
+  for (let attempt = 0; attempt < 160; attempt++) {
+    const drop = simulateDrop(size, random);
+    const atEdge = drop.bucket === 0 || drop.bucket === size - 1;
+    if (atEdge === wantsEdge) return drop;
+  }
+  throw new Error('Не удалось запустить шарик. Попробуйте ещё раз.');
+}
+
+function simulateDrop(size, random) {
   const { left, right, slot, chuteY, landingY, ballRadius, pegRadius, pegs, rails } = plinkoBoard(size);
   const toWorld = (x, y) => Vec2(x / pixelsPerMeter, y / pixelsPerMeter);
 

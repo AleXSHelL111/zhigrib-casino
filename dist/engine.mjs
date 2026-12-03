@@ -33,7 +33,12 @@ export function rouletteColor(number) {
 }
 
 function payout(bet, multiplier) {
-  return Math.floor(bet * Math.round(multiplier * 100) / 100);
+  const cents = Math.round(multiplier * 100);
+  const product = bet * cents;
+  if (Number.isSafeInteger(product)) return Math.floor(product / 100);
+  const exact = BigInt(bet) * BigInt(cents) / 100n;
+  const limit = BigInt(Number.MAX_SAFE_INTEGER);
+  return Number(exact > limit ? limit : exact);
 }
 
 export function scoreSlots(grid) {
@@ -77,12 +82,13 @@ export function generateOutcome(game, bet, pick, random = Math.random) {
       const risk = Object.hasOwn(plinkoRisk, pick?.risk) ? pick.risk : 'easy';
       const speed = plinkoSpeeds.includes(pick?.speed) ? pick.speed : 1;
       const drop = simulatePlinko(size, random);
-      const multiplier = plinkoRates(size, risk)[drop.bucket];
-      return { ...drop, game, size, risk, speed, multiplier, duration: Math.ceil(drop.duration / speed), payout: payout(bet, multiplier) };
+      const rates = plinkoRates(size, risk);
+      const multiplier = rates[drop.bucket];
+      return { ...drop, game, size, risk, speed, rates, multiplier, duration: Math.ceil(drop.duration / speed), payout: payout(bet, multiplier) };
     }
     case 'coin': {
       const side = random() < 0.5 ? 'heads' : 'tails';
-      return { game, pick, side, payout: pick === side ? bet * 2 : 0 };
+      return { game, pick, side, payout: pick === side ? payout(bet, 2) : 0 };
     }
     default: throw new Error('Неизвестная игра');
   }
@@ -142,7 +148,7 @@ export function settleRound(ledger, id, outcome) {
   const round = compactRound(ledger.pending, outcome);
   return {
     ...ledger,
-    balance: ledger.balance + round.outcome.payout,
+    balance: Math.min(Number.MAX_SAFE_INTEGER, ledger.balance + round.outcome.payout),
     pending: null,
     history: [round, ...ledger.history].slice(0, 100),
   };
@@ -162,7 +168,7 @@ export function settlePlinko(ledger, now = Date.now()) {
   return {
     ...ledger,
     inFlight: flying,
-    balance: ledger.balance + history.reduce((sum, round) => sum + round.outcome.payout, 0),
+    balance: history.reduce((balance, round) => Math.min(Number.MAX_SAFE_INTEGER, balance + round.outcome.payout), ledger.balance),
     history: [...history, ...ledger.history].slice(0, 100),
   };
 }

@@ -100,9 +100,7 @@ h1, h2, h3, p { margin: 0; }
 .gain { color: var(--gain); }
 .loss { color: var(--loss); }
 
-.breadcrumbs { display: flex; align-items: center; gap: 9px; color: var(--muted); font-size: .85rem; }
-.breadcrumbs a { text-decoration: underline; text-underline-offset: .22em; }
-.breadcrumbs a:hover { color: var(--game-color); }
+.lobby-button { display: inline-flex; align-items: center; }
 .game-heading { display: flex; justify-content: space-between; align-items: end; gap: 9px; margin: 12px 0 17px; }
 .game-heading p { color: var(--muted); margin-top: 6px; }
 .rule-button { border: 1px solid var(--line); color: var(--text); background: var(--panel); border-radius: 10px; min-height: 40px; padding: 6px 12px; flex-shrink: 0; font-size: .85rem; font-weight: 800; }
@@ -132,6 +130,7 @@ legend { padding: 0; margin-bottom: 7px; font-size: .9rem; font-weight: 800; }
 .plinko-results small { color: var(--muted); font-size: .71rem; }
 .plinko-results strong { font-size: .83rem; }
 .options, .presets { display: flex; gap: 6px; }
+.bet-shortcuts { margin-top: 6px; }
 .options button, .presets button { flex: 1; min-height: 39px; color: var(--muted); border: 1px solid var(--line); border-radius: 8px; background: var(--raised); padding: 4px 3px; font-size: .81rem; font-weight: 800; }
 .option { display: flex; align-items: center; justify-content: center; gap: 5px; }
 .options button[aria-pressed='true'], .presets button[aria-pressed='true'] { border-color: var(--game-color); color: var(--text); }
@@ -204,7 +203,7 @@ dialog h3 { margin-top: 15px; font-size: 1rem; }
   #main:has(.game-page) { width: calc(100% - 16px); }
   .game-layout { grid-template-columns: minmax(0, 1fr); gap: 10px; }
   .game-heading { margin-top: 9px; margin-bottom: 11px; }
-  .game-heading, .breadcrumbs { padding-inline: 5px; }
+  .game-heading { padding-inline: 5px; }
   .bet-panel { padding: 11px; gap: 10px; }
   .toast { bottom: calc(66px + env(safe-area-inset-bottom)); }
 }

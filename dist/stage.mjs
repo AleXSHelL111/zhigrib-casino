@@ -31,12 +31,13 @@ function line(ctx, points, width, color) {
   ctx.stroke();
 }
 
-function text(ctx, value, x, y, size, color, weight = 800) {
+function text(ctx, value, x, y, size, color, weight = 800, maxWidth) {
   ctx.fillStyle = color;
   ctx.font = `${weight} ${size}px Manrope, system-ui, sans-serif`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(value, x, y);
+  if (maxWidth === undefined) ctx.fillText(value, x, y);
+  else ctx.fillText(value, x, y, maxWidth);
 }
 
 function slotIcon(ctx, id, x, y) {
@@ -216,7 +217,7 @@ const ballColors = ['#f4e5ff', '#aff7fa', '#f8c3ff', '#ffe1a3', '#beeebc'];
 function drawPlinko(ctx, outcome, progress, elapsed, settings, verticalScale, flights) {
   const field = flights[0]?.outcome ?? outcome;
   const size = field?.size ?? (field?.path ? 9 : settings.size);
-  const rates = field?.path ? legacyPlinkoRates : plinkoRates(size, field?.risk ?? settings.risk);
+  const rates = field?.rates ?? (field?.path ? legacyPlinkoRates : plinkoRates(size, field?.risk ?? settings.risk, Boolean(field)));
   const { left, right, slot, chuteY, landingY, ballRadius, pegRadius, pegs, rails } = plinkoBoard(size);
   const yPos = y => y * verticalScale;
   const center = index => left + (index + 0.5) * slot;
@@ -252,7 +253,7 @@ function drawPlinko(ctx, outcome, progress, elapsed, settings, verticalScale, fl
     const x = center(index);
     if (index > 0) line(ctx, [[x - slot / 2, yPos(chuteY)], [x - slot / 2, yPos(landingY)]], 1.5, '#6d5997');
     box(ctx, x - slot / 2 + 1.5, yPos(259), slot - 3, 24, 5, hits ? color : multiplier >= 1 ? '#463166' : '#30283f');
-    text(ctx, factor(multiplier), x, yPos(259) + 12, size > 13 ? 9.5 : 12, hits ? '#211432' : color);
+    text(ctx, factor(multiplier), x, yPos(259) + 12, size > 13 ? 9.5 : 12, hits ? '#211432' : color, 800, slot - 6);
     if (hits > 1) text(ctx, hits, x, yPos(248), 12, '#f4e5ff');
   });
   for (const { x, y, color } of balls) {

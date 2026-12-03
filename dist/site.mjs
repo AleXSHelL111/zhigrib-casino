@@ -3,13 +3,13 @@ import {
   openRound, parseAutoCashout, roundDuration, settlePlinko, settleRound, sideNames, slotLines, startingBalance, startingBet, symbols, walletKey,
 } from './engine.mjs';
 import { drawStage, lineColors } from './stage.mjs';
-import { ballLabel, plinkoRates, plinkoRisk, plinkoSizes, plinkoSpeeds } from './plinko.mjs';
+import { ballLabel, plinkoEdgeChance, plinkoRates, plinkoRisk, plinkoSizes, plinkoSpeeds } from './plinko.mjs';
 
 const games = {
   slots: { name: 'Слоты', caption: '9 линий выплат', accent: '#ff8cb9', shade: '#35182f', limit: '3×5', action: 'Крутить барабаны', playing: 'Барабаны крутятся…', rules: 'На каждой линии считайте совпадающие символы подряд, начиная с левого барабана. Три и более совпадений дают выплату по таблице. Выплаты по всем выигрышным линиям суммируются.' },
   roulette: { name: 'Рулетка', caption: 'Красное или чёрное', accent: '#ffc279', shade: '#38261e', limit: 'до ×36', action: 'Крутить колесо', playing: 'Колесо крутится…', rules: 'Выберите цвет. У колеса 37 равновероятных ячеек. Красное и чёрное дают ×2, зелёное зеро — ×36.' },
   crash: { name: 'Краш', caption: 'Ручной вывод или автовывод', accent: '#ff8c9f', shade: '#381b2b', limit: 'до ×30', action: 'Запустить', playing: 'Множитель растёт…', rules: 'После запуска множитель растёт от ×1. Можно забрать выплату вручную в любой момент до краша или заранее указать множитель автовывода. Автовывод срабатывает, если краш произойдёт строго после выбранного множителя.' },
-  plinko: { name: 'Плинко', caption: '8–16 ячеек · 3 сложности', accent: '#b5a5ff', shade: '#29214a', limit: 'до ×30', action: 'Бросить шарик', playing: 'Шарик падает…', rules: 'Каждое нажатие «Бросить шарик» запускает один шарик со своей ставкой и выплатой. Можно бросать снова, пока другие шарики в полёте. С повышением сложности ячеек с прибылью меньше, а выплаты в крайних ячейках выше. Скорость влияет только на анимацию.' },
+  plinko: { name: 'Плинко', caption: '8–16 ячеек · 3 сложности', accent: '#b5a5ff', shade: '#29214a', limit: 'до ×1000', action: 'Бросить шарик', playing: 'Шарик падает…', rules: 'Каждое нажатие «Бросить шарик» запускает один шарик со своей ставкой. На сложном уровне крайний множитель растёт от ×30 до ×1000 с увеличением числа ячеек. Попадания в крайние ячейки редки. Скорость влияет только на анимацию.' },
   coin: { name: 'Монетка', caption: 'Орёл или решка', accent: '#f3d87d', shade: '#362d20', limit: '×2', action: 'Подбросить', playing: 'Монетка летит…', rules: 'Обе стороны выпадают с одинаковой вероятностью. Если угадаете сторону, получите удвоенную ставку.' },
 };
 
@@ -25,6 +25,7 @@ const balance = $('#balance');
 const dialog = $('#rules');
 const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 const date = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+const percentage = new Intl.NumberFormat('ru-RU', { style: 'percent', maximumFractionDigits: 3 });
 const marks = '<span class="brand-mark" aria-hidden="true">Ж</span>';
 const choices = { roulette: 'red', coin: 'heads' };
 const plinko = { size: 8, risk: 'easy', speed: 1 };
@@ -175,7 +176,7 @@ function renderGame(game) {
   const { name, caption, accent, shade } = games[game];
   return `
     <section class="game-page" aria-labelledby="page-title" style="--game-color:${accent};--game-shade:${shade}">
-      <p class="breadcrumbs"><a href="#lobby">Лобби</a><span aria-hidden="true">/</span>${name}</p>
+      <a class="rule-button lobby-button" href="#lobby">В лобби</a>
       <div class="game-heading">
         <div><h1 id="page-title" tabindex="-1">${name}</h1><p>${caption}</p></div>
         <button class="rule-button" type="button" data-rules>Как играть</button>
@@ -194,10 +195,15 @@ function renderGame(game) {
         <form class="panel bet-panel" id="bet-form" novalidate>
           ${options(game)}
           <fieldset id="bet-fields"><legend><label for="bet">${game === 'plinko' ? 'Ставка за шарик' : 'Ставка'}</label></legend>
-            <div class="bet-input-wrap"><input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="9" id="bet" aria-describedby="bet-help"><span aria-hidden="true">Ж</span></div>
+            <div class="bet-input-wrap"><input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="16" id="bet" aria-describedby="bet-help"><span aria-hidden="true">Ж</span></div>
             <div class="presets" aria-label="Быстрые ставки">
               ${[10, 25, 50, 100].map(value => `<button type="button" data-stake="${value}">${value}</button>`).join('')}
             </div>
+            ${game === 'plinko' ? `<div class="presets bet-shortcuts" aria-label="Действия со ставкой">
+              <button type="button" data-adjust="half">÷2</button>
+              <button type="button" data-adjust="double">×2</button>
+              <button type="button" data-adjust="all">Олл-ин</button>
+            </div>` : ''}
           </fieldset>
         </form>
       </div>
@@ -275,7 +281,8 @@ function refreshRound() {
     const elapsed = active ? Math.max(0, Date.now() - round.at) : 0;
     const canAnimate = active && (!prefersReducedMotion.matches || page === 'crash');
     const visibleFlights = prefersReducedMotion.matches ? [] : flying;
-    const visibleResult = !flying.length || lastLandedDuringFlight ? last : null;
+    const showLast = (!flying.length || lastLandedDuringFlight) && (page !== 'plinko' || last?.outcome.rates);
+    const visibleResult = showLast ? last : null;
     drawStage(canvas, page, canAnimate ? display : visibleResult, canAnimate, elapsed, settings, visibleFlights);
     if (active && page === 'crash') {
       const multiple = Math.min(crashMultiplier(elapsed), round.outcome.point);
@@ -320,6 +327,9 @@ function updateControls() {
     item.setAttribute('aria-pressed', Number(item.dataset.stake) === Number(bet));
     item.disabled = Number(item.dataset.stake) > ledger.balance;
   });
+  document.querySelectorAll('[data-adjust]').forEach(item => {
+    item.disabled = ledger.balance < minimumBet;
+  });
 }
 
 async function finish(id, take = false) {
@@ -349,7 +359,9 @@ function showRules() {
   }
   if (page === 'plinko') {
     const selected = plinkoSettings();
-    payouts = `<h3>Множители ячеек · ${plinkoRisk[selected.risk].name}</h3><ol class="payout-grid">${plinkoRates(selected.size, selected.risk).map((value, index) =>
+    const rates = selected.rates ?? plinkoRates(selected.size, selected.risk, selected.game === 'plinko');
+    const odds = selected.game === 'plinko' && !selected.rates ? '' : `<p>Шанс попасть в любую из двух крайних ячеек — ${percentage.format(plinkoEdgeChance(selected.size))}.</p>`;
+    payouts = `${odds}<h3>Множители ячеек · ${plinkoRisk[selected.risk].name}</h3><ol class="payout-grid">${rates.map((value, index) =>
       `<li><small>№ ${index + 1}</small><strong>${factor(value)}</strong></li>`).join('')}</ol>`;
   }
   dialog.innerHTML = `<h2 id="rules-title">${game.name} · правила</h2><p>${game.rules}</p>${payouts}<p>Ставка списывается при старте. Дробные выплаты округляются вниз до целого жигриба.</p><form method="dialog"><button class="primary">Понятно</button></form>`;
@@ -359,7 +371,7 @@ function showRules() {
 document.addEventListener('click', event => {
   const target = event.target.closest('button, a[href^="#"]');
   if (!target) return;
-  if (target.hash && (ledger.pending || ledger.inFlight?.length) && target.hash !== window.location.hash) {
+  if (target.hash && ledger.pending && target.hash !== window.location.hash) {
     event.preventDefault();
     toast('Дождитесь окончания раунда.');
   }
@@ -367,8 +379,11 @@ document.addEventListener('click', event => {
   if (target.hasAttribute('data-refill')) {
     void updateLedger(current => !current.pending && !current.inFlight?.length && current.balance < minimumBet ? { ...current, balance: current.balance + startingBalance } : current).then(render);
   }
-  if (target.dataset.stake) {
-    $('#bet').value = bet = target.dataset.stake;
+  if (target.dataset.stake || target.dataset.adjust) {
+    const stake = Math.min(ledger.balance, Number(bet));
+    const adjusted = { half: Math.floor(stake / 2), double: stake * 2, all: ledger.balance };
+    const value = target.dataset.stake ?? Math.min(ledger.balance, Math.max(minimumBet, adjusted[target.dataset.adjust]));
+    $('#bet').value = bet = String(value);
     $('#bet').removeAttribute('aria-invalid');
     updateControls();
   }
@@ -415,7 +430,7 @@ document.addEventListener('submit', async event => {
     return;
   }
   const stake = Number(bet);
-  if (stake < minimumBet || stake > ledger.balance) {
+  if (!Number.isSafeInteger(stake) || stake < minimumBet || stake > ledger.balance) {
     $('#bet').setAttribute('aria-invalid', 'true');
     $('#bet').focus();
     $('#bet-help').textContent = stake < minimumBet ? `Введите ставку от ${minimumBet} Ж` : 'Недостаточно жигрибов для ставки';
